@@ -32,7 +32,7 @@ plugins {
 group = "no.novari"
 version = "0.0.1-SNAPSHOT"
 
-var springdocOpenApiVersion = "2.10.0"
+var springdocOpenApiVersion = "2.10.1"
 
 val javaVersion =
     providers
