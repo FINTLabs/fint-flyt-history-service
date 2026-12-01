@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.readValue
 import java.time.Duration
+import java.util.concurrent.TimeUnit
 
 /**
  * The Kafka request/reply from fint-kafka, kept for digisak-gateway and vigo-gateway, which still ask for the archive
@@ -56,7 +57,8 @@ class LegacyArchiveInstanceIdReplier(
                 params.sourceApplicationIntegrationId,
                 requireNotNull(params.sourceApplicationInstanceId),
             )
-        kafkaTemplate.send(replyTo(request, archiveInstanceId))
+        // Wait for Kafka, so a failed reply goes to the listener's error handling instead of the request being acknowledged.
+        kafkaTemplate.send(replyTo(request, archiveInstanceId)).get(REPLY_SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
     }
 
     private data class ArchiveInstanceIdRequest(
@@ -79,3 +81,5 @@ internal fun replyTo(
     ).apply {
         headers().add(KafkaHeaders.CORRELATION_ID, request.headers().lastHeader(KafkaHeaders.CORRELATION_ID).value())
     }
+
+private const val REPLY_SEND_TIMEOUT_SECONDS = 10L
