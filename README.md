@@ -103,8 +103,9 @@ instance has none. Query parameters: `sourceApplicationId` and `sourceApplicatio
 `sourceApplicationIntegrationId` (optional).
 
 Only tokens from `fint-flyt-authorization-oauth2-client` are accepted. It is the shared client for internal calls
-between FLYT services, because namerator does not create new NAM clients. The endpoint replaced the
-`archive-instance-id` request/reply topic, which is removed (FFS-2400).
+between FLYT services, because namerator does not create new NAM clients. The endpoint replaces the
+`archive-instance-id` request/reply topic. Until digisak-gateway and vigo-gateway use it, a legacy listener
+(`history/legacy`) still answers that topic; FFS-2400 removes it.
 
 ### OpenAPI Documentation
 
