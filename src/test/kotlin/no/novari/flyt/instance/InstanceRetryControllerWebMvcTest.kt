@@ -146,6 +146,20 @@ class InstanceRetryControllerWebMvcTest {
     }
 
     @Test
+    fun `batch stops with 503 when user access cannot be checked`() {
+        token()
+        doThrow(ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE)).whenever(service).retry(124L)
+        mvc
+            .perform(request(true).content("[123,124,125]").header("Authorization", bearer))
+            .andExpect(status().isServiceUnavailable)
+        org.mockito.kotlin.inOrder(service) {
+            verify(service).retry(123L)
+            verify(service).retry(124L)
+        }
+        verifyNoMoreInteractions(service)
+    }
+
+    @Test
     fun `batch skips an instance from a source application the user does not have and retries the rest`() {
         token()
         doThrow(ResponseStatusException(HttpStatus.FORBIDDEN)).whenever(service).retry(124L)
