@@ -91,6 +91,7 @@ class InstanceRetryController(
                         "application the user does not have, are skipped",
             ),
             ApiResponse(responseCode = "500", description = "Batch retry interrupted"),
+            ApiResponse(responseCode = "503", description = "User access could not be checked; the batch stopped"),
         ],
     )
     fun retry(
@@ -100,6 +101,10 @@ class InstanceRetryController(
             try {
                 instanceRetryService.retry(instanceId)
             } catch (failure: Exception) {
+                // authorization-service is unavailable, so no retry can be authorized: stop instead of answering 200.
+                if (failure is ResponseStatusException && failure.statusCode == HttpStatus.SERVICE_UNAVAILABLE) {
+                    throw failure
+                }
                 if (failure is RetryStatusConflictException || failure is ResponseStatusException) {
                     logger.info { failure.message }
                 } else {

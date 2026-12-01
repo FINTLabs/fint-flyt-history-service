@@ -151,7 +151,8 @@ C4Component
 
 ### Internal client API
 
-Replaced the `archive-instance-id` request/reply consumer (removed in FFS-2400). Only callers with a token for
+Replaces the `archive-instance-id` request/reply consumer. A legacy listener still answers it for digisak-gateway and
+vigo-gateway until FFS-2400 removes it. Only callers with a token for
 `fint-flyt-authorization-oauth2-client`, the shared client for internal calls between FLYT services, get through the
 internal client filter chain in flyt-security-starter.
 

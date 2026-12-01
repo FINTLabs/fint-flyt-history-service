@@ -84,8 +84,9 @@ class InstanceRegistrationService(
         val instance: InstanceObjectDto? = payload.getOrNull()
         val inputError =
             when {
+                // Only the exception type: its message can repeat field values from the payload.
                 payload.isFailure -> {
-                    "invalid payload: ${payload.exceptionOrNull()}"
+                    "INVALID_PAYLOAD (${payload.exceptionOrNull()?.javaClass?.simpleName})"
                 }
 
                 instance == null -> {
@@ -96,7 +97,8 @@ class InstanceRegistrationService(
                     // Validation only reads the payload, so any failure, such as a JSON null where text is expected,
                     // is an input error and not a technical one.
                     runCatching { InstanceInputValidator.validate(instance) }.exceptionOrNull()?.let { failure ->
-                        (failure as? InstanceInputException)?.code?.name ?: "invalid payload: $failure"
+                        (failure as? InstanceInputException)?.code?.name
+                            ?: "INVALID_PAYLOAD (${failure.javaClass.simpleName})"
                     }
                 }
             }
