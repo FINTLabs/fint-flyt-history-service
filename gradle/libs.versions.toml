@@ -1,7 +1,7 @@
 [versions]
 spring-boot = "4.2.0"
 kotlin = "2.4.21"
-flyt-kafka = "8.0.0-rc-9"
+flyt-kafka = "8.0.0-rc-10"
 flyt-security-starter = "1.0.0-rc-5"
 flyt-audit-starter = "2.0.0-rc-6"
 springdoc = "3.2.1"
