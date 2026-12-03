@@ -14,6 +14,13 @@ import java.sql.DriverManager
 
 @Testcontainers(disabledWithoutDocker = true)
 class LocalPostgresOffsetTableIntegrationTest {
+    private fun historyFlyway(dataSource: HikariDataSource) =
+        Flyway
+            .configure()
+            .dataSource(dataSource)
+            .locations("classpath:db/migration")
+            .configuration(mapOf("flyway.postgresql.transactional.lock" to "false"))
+
     @Test
     fun `Flyway creates history schema and offset table from datasource configuration`() {
         val hikariConfig =
@@ -24,10 +31,7 @@ class LocalPostgresOffsetTableIntegrationTest {
                 schema = "fintlabs_no"
             }
         HikariDataSource(hikariConfig).use { dataSource ->
-            val flywayConfiguration = Flyway.configure()
-            flywayConfiguration.dataSource(dataSource)
-            flywayConfiguration.locations("classpath:db/migration")
-            flywayConfiguration.load().migrate()
+            historyFlyway(dataSource).load().migrate()
         }
 
         val connection =
@@ -120,9 +124,7 @@ class LocalPostgresOffsetTableIntegrationTest {
                 schema = "offset_upgrade"
             }
         HikariDataSource(config).use { dataSource ->
-            Flyway
-                .configure()
-                .dataSource(dataSource)
+            historyFlyway(dataSource)
                 .schemas("offset_upgrade")
                 .target("9")
                 .load()
@@ -135,9 +137,7 @@ class LocalPostgresOffsetTableIntegrationTest {
                 123L,
             )
 
-            Flyway
-                .configure()
-                .dataSource(dataSource)
+            historyFlyway(dataSource)
                 .schemas("offset_upgrade")
                 .load()
                 .migrate()
@@ -166,9 +166,7 @@ class LocalPostgresOffsetTableIntegrationTest {
                 schema = "public"
             }
         HikariDataSource(config).use { dataSource ->
-            Flyway
-                .configure()
-                .dataSource(dataSource)
+            historyFlyway(dataSource)
                 .schemas("qualified_history")
                 .load()
                 .migrate()

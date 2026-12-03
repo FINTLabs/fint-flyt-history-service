@@ -13,12 +13,16 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Sort
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
+import java.time.Clock
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 @Service
 class StatisticsMetricsPublisher(
     private val eventService: EventService,
     meterRegistry: MeterRegistry,
     private val environment: Environment,
+    private val clock: Clock,
 ) {
     private val instanceGauge =
         MultiGauge
@@ -38,6 +42,15 @@ class StatisticsMetricsPublisher(
             .description("Current count of instance-flow statuses per source application (latest events).")
             .register(meterRegistry)
 
+    private val sourceApplicationLastTransferGauge =
+        MultiGauge
+            .builder(LAST_TRANSFER_METRIC)
+            .description("Last successful archive transfer per source application as Unix time, or 0.")
+            .baseUnit("seconds")
+            .register(meterRegistry)
+
+    private var nextLastTransferRefresh = Instant.MIN
+
     @Scheduled(fixedDelayString = $$"${novari.flyt.history-service.metrics.refresh-ms:60000}")
     fun refreshMetrics() {
         try {
@@ -45,6 +58,12 @@ class StatisticsMetricsPublisher(
             val allIntegrations = fetchIntegrationStatistics()
             publishIntegrationTotals(allIntegrations)
             publishSourceApplicationTotals(allIntegrations)
+
+            val now = clock.instant()
+            if (!now.isBefore(nextLastTransferRefresh)) {
+                nextLastTransferRefresh = now.plus(1, ChronoUnit.HOURS)
+                publishSourceApplicationLastTransfers(allIntegrations)
+            }
         } catch (exception: Exception) {
             logger.atWarn {
                 message = "Failed to refresh statistics metrics"
@@ -194,6 +213,24 @@ class StatisticsMetricsPublisher(
         sourceApplicationGauge.register(rows, true)
     }
 
+    private fun publishSourceApplicationLastTransfers(allIntegrations: List<IntegrationStatisticsProjection>) {
+        val orgId = resolveOrgId()
+        val lastTransfers =
+            eventService.getLastSourceApplicationTransfers().associate { transfer ->
+                transfer.getSourceApplicationId() to transfer.getTimestamp().toEpochSecond()
+            }
+        val sourceApplicationIds =
+            lastTransfers.keys + allIntegrations.mapNotNull(IntegrationStatisticsProjection::getSourceApplicationId)
+        val rows =
+            sourceApplicationIds.map { sourceApplicationId ->
+                MultiGauge.Row.of(
+                    Tags.of(TAG_ORG_ID, orgId, TAG_SOURCE_APPLICATION_ID, sourceApplicationId.toString()),
+                    lastTransfers[sourceApplicationId] ?: 0L,
+                )
+            }
+        sourceApplicationLastTransferGauge.register(rows, true)
+    }
+
     private fun safeValue(value: Long?): Number = value ?: 0
 
     private fun sumByOrZero(
@@ -214,6 +251,7 @@ class StatisticsMetricsPublisher(
         private const val INSTANCE_METRIC = "flyt.history.instance.count"
         private const val INTEGRATION_METRIC = "flyt.history.integration.count"
         private const val SOURCE_APPLICATION_METRIC = "flyt.history.source.application.count"
+        private const val LAST_TRANSFER_METRIC = "flyt.history.source.application.last.transfer.timestamp"
         private const val TAG_STATUS = "status"
         private const val TAG_SOURCE_APPLICATION_ID = "sourceapplication_id"
         private const val TAG_INTEGRATION_ID = "integration_id"
