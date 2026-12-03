@@ -13,12 +13,16 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Sort
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
+import java.time.Clock
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 @Service
 class StatisticsMetricsPublisher(
     private val eventService: EventService,
     meterRegistry: MeterRegistry,
     private val environment: Environment,
+    private val clock: Clock,
 ) {
     private val instanceGauge =
         MultiGauge
@@ -45,6 +49,8 @@ class StatisticsMetricsPublisher(
             .baseUnit("seconds")
             .register(meterRegistry)
 
+    private var nextLastTransferRefresh = Instant.MIN
+
     @Scheduled(fixedDelayString = $$"${novari.flyt.history-service.metrics.refresh-ms:60000}")
     fun refreshMetrics() {
         try {
@@ -52,7 +58,12 @@ class StatisticsMetricsPublisher(
             val allIntegrations = fetchIntegrationStatistics()
             publishIntegrationTotals(allIntegrations)
             publishSourceApplicationTotals(allIntegrations)
-            publishSourceApplicationLastTransfers(allIntegrations)
+
+            val now = clock.instant()
+            if (!now.isBefore(nextLastTransferRefresh)) {
+                nextLastTransferRefresh = now.plus(1, ChronoUnit.HOURS)
+                publishSourceApplicationLastTransfers(allIntegrations)
+            }
         } catch (exception: Exception) {
             logger.atWarn {
                 message = "Failed to refresh statistics metrics"

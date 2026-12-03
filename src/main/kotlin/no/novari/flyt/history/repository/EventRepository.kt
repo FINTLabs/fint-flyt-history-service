@@ -37,15 +37,13 @@ interface EventRepository : JpaRepository<EventEntity, Long> {
         SELECT event.instanceFlowHeaders.sourceApplicationId AS sourceApplicationId,
                MAX(event.timestamp) AS timestamp
         FROM EventEntity event
-        WHERE event.name = :eventName
+        WHERE event.name = 'instance-dispatched'
           AND event.instanceFlowHeaders.sourceApplicationId IS NOT NULL
           AND event.timestamp IS NOT NULL
         GROUP BY event.instanceFlowHeaders.sourceApplicationId
         """,
     )
-    fun findLastSourceApplicationTransfers(
-        @Param("eventName") eventName: String,
-    ): List<LastSourceApplicationTransferProjection>
+    fun findLastSourceApplicationTransfers(): List<LastSourceApplicationTransferProjection>
 
     @Query(
         value =

@@ -68,7 +68,7 @@ class EventRepositoryTest {
         )
 
         val transfers =
-            eventRepository.findLastSourceApplicationTransfers(dispatched).associate {
+            eventRepository.findLastSourceApplicationTransfers().associate {
                 it.getSourceApplicationId() to it.getTimestamp().toInstant()
             }
 

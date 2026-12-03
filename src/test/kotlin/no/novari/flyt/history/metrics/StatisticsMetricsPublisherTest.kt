@@ -20,22 +20,28 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Slice
 import org.springframework.data.domain.SliceImpl
 import org.springframework.mock.env.MockEnvironment
+import java.time.Clock
+import java.time.Instant
 import java.time.OffsetDateTime
 
 class StatisticsMetricsPublisherTest {
     private lateinit var eventService: EventService
     private lateinit var meterRegistry: SimpleMeterRegistry
+    private lateinit var clock: Clock
     private lateinit var statisticsMetricsPublisher: StatisticsMetricsPublisher
 
     @BeforeEach
     fun setup() {
         eventService = mock()
         meterRegistry = SimpleMeterRegistry()
+        clock = mock()
+        whenever(clock.instant()).thenReturn(Instant.EPOCH)
         statisticsMetricsPublisher =
             StatisticsMetricsPublisher(
                 eventService,
                 meterRegistry,
                 MockEnvironment().withProperty("fint.org-id", "fintlabs.no"),
+                clock,
             )
     }
 
@@ -83,7 +89,7 @@ class StatisticsMetricsPublisherTest {
     }
 
     @Test
-    fun `publish the last successful transfer timestamp with organisation and source application tags`() {
+    fun `publish the last successful transfer timestamp at most once an hour`() {
         whenever(eventService.getStatisticsForAllSourceApplications()).thenReturn(mock())
         val withoutTransfer: IntegrationStatisticsProjection = mock()
         whenever(withoutTransfer.getSourceApplicationId()).thenReturn(7L)
@@ -116,8 +122,16 @@ class StatisticsMetricsPublisherTest {
                 .gauge()
         assertThat(withoutTransferGauge.value()).isZero()
 
+        whenever(clock.instant()).thenReturn(Instant.EPOCH.plusSeconds(3599))
         statisticsMetricsPublisher.refreshMetrics()
 
+        verify(eventService).getLastSourceApplicationTransfers()
+        assertThat(gauge.value()).isEqualTo(timestamp.toEpochSecond().toDouble())
+
+        whenever(clock.instant()).thenReturn(Instant.EPOCH.plusSeconds(3600))
+        statisticsMetricsPublisher.refreshMetrics()
+
+        verify(eventService, times(2)).getLastSourceApplicationTransfers()
         assertThat(meterRegistry.find(metric).gauges()).isEmpty()
     }
 
