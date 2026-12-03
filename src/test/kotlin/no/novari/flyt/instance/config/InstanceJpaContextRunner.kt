@@ -34,6 +34,7 @@ internal fun instanceJpaContextRunner(
             "spring.datasource.username=${postgres.username}",
             "spring.datasource.password=${postgres.password}",
             "spring.datasource.hikari.schema=$historySchema",
+            "spring.flyway.postgresql.transactional-lock=false",
             "spring.jpa.hibernate.ddl-auto=validate",
             "spring.jpa.properties.hibernate.jdbc.time_zone=UTC",
         )
