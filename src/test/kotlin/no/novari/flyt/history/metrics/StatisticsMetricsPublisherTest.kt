@@ -5,6 +5,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import no.novari.flyt.history.EventService
 import no.novari.flyt.history.repository.projections.InstanceStatisticsProjection
 import no.novari.flyt.history.repository.projections.IntegrationStatisticsProjection
+import no.novari.flyt.history.repository.projections.LastSourceApplicationTransferProjection
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -19,6 +20,7 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Slice
 import org.springframework.data.domain.SliceImpl
 import org.springframework.mock.env.MockEnvironment
+import java.time.OffsetDateTime
 
 class StatisticsMetricsPublisherTest {
     private lateinit var eventService: EventService
@@ -78,6 +80,45 @@ class StatisticsMetricsPublisherTest {
         assertThat(integrationNoDataGauge!!.value()).isEqualTo(0.0)
         assertThat(sourceApplicationNoDataGauge).isNotNull()
         assertThat(sourceApplicationNoDataGauge!!.value()).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `publish the last successful transfer timestamp with organisation and source application tags`() {
+        whenever(eventService.getStatisticsForAllSourceApplications()).thenReturn(mock())
+        val withoutTransfer: IntegrationStatisticsProjection = mock()
+        whenever(withoutTransfer.getSourceApplicationId()).thenReturn(7L)
+        whenever(eventService.getIntegrationStatistics(any(), any())).thenReturn(
+            SliceImpl(listOf(withoutTransfer), PageRequest.of(0, 500), false),
+            SliceImpl(emptyList(), PageRequest.of(0, 500), false),
+        )
+        val timestamp = OffsetDateTime.parse("2025-11-20T09:30:00+01:00")
+        val transfer: LastSourceApplicationTransferProjection = mock()
+        whenever(transfer.getSourceApplicationId()).thenReturn(6L)
+        whenever(transfer.getTimestamp()).thenReturn(timestamp)
+        whenever(eventService.getLastSourceApplicationTransfers()).thenReturn(listOf(transfer), emptyList())
+
+        statisticsMetricsPublisher.refreshMetrics()
+
+        val metric = "flyt.history.source.application.last.transfer.timestamp"
+        val gauge =
+            meterRegistry
+                .get(metric)
+                .tag("org_id", "fintlabs.no")
+                .tag("sourceapplication_id", "6")
+                .gauge()
+        assertThat(gauge.id.baseUnit).isEqualTo("seconds")
+        assertThat(gauge.value()).isEqualTo(timestamp.toEpochSecond().toDouble())
+        val withoutTransferGauge =
+            meterRegistry
+                .get(metric)
+                .tag("org_id", "fintlabs.no")
+                .tag("sourceapplication_id", "7")
+                .gauge()
+        assertThat(withoutTransferGauge.value()).isZero()
+
+        statisticsMetricsPublisher.refreshMetrics()
+
+        assertThat(meterRegistry.find(metric).gauges()).isEmpty()
     }
 
     @Test

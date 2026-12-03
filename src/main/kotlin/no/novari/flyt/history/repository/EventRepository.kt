@@ -9,6 +9,7 @@ import no.novari.flyt.history.repository.projections.InstanceFlowSummaryNativePr
 import no.novari.flyt.history.repository.projections.InstanceFlowSummaryProjection
 import no.novari.flyt.history.repository.projections.InstanceStatisticsProjection
 import no.novari.flyt.history.repository.projections.IntegrationStatisticsProjection
+import no.novari.flyt.history.repository.projections.LastSourceApplicationTransferProjection
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Slice
@@ -30,6 +31,21 @@ interface EventRepository : JpaRepository<EventEntity, Long> {
         """,
     )
     fun findDistinctSourceApplicationIds(): Set<Long>
+
+    @Query(
+        """
+        SELECT event.instanceFlowHeaders.sourceApplicationId AS sourceApplicationId,
+               MAX(event.timestamp) AS timestamp
+        FROM EventEntity event
+        WHERE event.name = :eventName
+          AND event.instanceFlowHeaders.sourceApplicationId IS NOT NULL
+          AND event.timestamp IS NOT NULL
+        GROUP BY event.instanceFlowHeaders.sourceApplicationId
+        """,
+    )
+    fun findLastSourceApplicationTransfers(
+        @Param("eventName") eventName: String,
+    ): List<LastSourceApplicationTransferProjection>
 
     @Query(
         value =
