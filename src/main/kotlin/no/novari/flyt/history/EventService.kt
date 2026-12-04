@@ -173,7 +173,7 @@ class EventService(
         )
     }
 
-    fun getLastSourceApplicationTransfers() = eventRepository.findLastSourceApplicationTransfers()
+    fun getLastIntegrationTransfers() = eventRepository.findLastIntegrationTransfers()
 
     fun getIntegrationStatistics(
         integrationStatisticsFilter: IntegrationStatisticsFilter,

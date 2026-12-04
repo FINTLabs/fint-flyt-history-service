@@ -9,7 +9,7 @@ import no.novari.flyt.history.repository.projections.InstanceFlowSummaryNativePr
 import no.novari.flyt.history.repository.projections.InstanceFlowSummaryProjection
 import no.novari.flyt.history.repository.projections.InstanceStatisticsProjection
 import no.novari.flyt.history.repository.projections.IntegrationStatisticsProjection
-import no.novari.flyt.history.repository.projections.LastSourceApplicationTransferProjection
+import no.novari.flyt.history.repository.projections.LastIntegrationTransferProjection
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Slice
@@ -35,15 +35,16 @@ interface EventRepository : JpaRepository<EventEntity, Long> {
     @Query(
         """
         SELECT event.instanceFlowHeaders.sourceApplicationId AS sourceApplicationId,
+               event.instanceFlowHeaders.integrationId AS integrationId,
                MAX(event.timestamp) AS timestamp
         FROM EventEntity event
         WHERE event.name = 'instance-dispatched'
           AND event.instanceFlowHeaders.sourceApplicationId IS NOT NULL
           AND event.timestamp IS NOT NULL
-        GROUP BY event.instanceFlowHeaders.sourceApplicationId
+        GROUP BY event.instanceFlowHeaders.sourceApplicationId, event.instanceFlowHeaders.integrationId
         """,
     )
-    fun findLastSourceApplicationTransfers(): List<LastSourceApplicationTransferProjection>
+    fun findLastIntegrationTransfers(): List<LastIntegrationTransferProjection>
 
     @Query(
         value =
