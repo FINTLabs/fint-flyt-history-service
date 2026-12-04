@@ -1,9 +1,9 @@
 [versions]
 spring-boot = "4.2.0"
 kotlin = "2.4.21"
-flyt-kafka = "8.0.0-rc-10"
-flyt-security-starter = "1.0.0-rc-5"
-flyt-audit-starter = "2.0.0-rc-6"
+flyt-kafka = "8.0.0"
+flyt-security-starter = "1.0.0"
+flyt-audit-starter = "2.0.0"
 springdoc = "3.2.1"
 kotlin-logging = "8.0.7"
 logstash-logback-encoder = "9.0"
