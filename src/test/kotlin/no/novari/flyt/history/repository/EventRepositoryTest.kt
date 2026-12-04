@@ -51,28 +51,38 @@ class EventRepositoryTest {
     }
 
     @Test
-    fun `find last successful transfer per source application across integrations`() {
+    fun `find last successful transfer per integration and retain unassigned transfers`() {
         val older = odt(2025, 11, 10, 9, 0)
         val latest = older.plusDays(10)
+        val unassigned = latest.plusDays(1)
         val dispatched = EventCategory.INSTANCE_DISPATCHED.eventName
         val overridden = EventCategory.INSTANCE_STATUS_OVERRIDDEN_AS_TRANSFERRED.eventName
         val manual = EventCategory.INSTANCE_MANUALLY_PROCESSED.eventName
         save(
-            event(1L, "first", "a", dispatched, older),
-            event(1L, "second", "b", dispatched, latest).apply { isScrubbed = true },
-            event(1L, "second", "b", overridden, latest.plusDays(1)),
-            event(2L, "first", "c", dispatched, older),
-            event(3L, "first", "d", manual, latest),
-            event(4L, "first", "e", dispatched, latest).apply { timestamp = null },
+            event(1L, "first", "a", dispatched, older.minusDays(1), integrationId = 10L),
+            event(1L, "first", "f", dispatched, older, integrationId = 10L),
+            event(1L, "second", "b", dispatched, latest, integrationId = 20L).apply { isScrubbed = true },
+            event(1L, "second", "b", overridden, latest.plusDays(2), integrationId = 20L),
+            event(1L, "first", "g", dispatched, unassigned),
+            event(2L, "first", "c", dispatched, older, integrationId = 30L),
+            event(3L, "first", "d", manual, latest, integrationId = 40L),
+            event(4L, "first", "e", dispatched, latest, integrationId = 50L).apply { timestamp = null },
             EventEntity(name = dispatched, timestamp = latest),
         )
 
         val transfers =
-            eventRepository.findLastSourceApplicationTransfers().associate {
-                it.getSourceApplicationId() to it.getTimestamp().toInstant()
+            eventRepository.findLastIntegrationTransfers().associate {
+                (it.getSourceApplicationId() to it.getIntegrationId()) to it.getTimestamp().toInstant()
             }
 
-        assertThat(transfers).isEqualTo(mapOf(1L to latest.toInstant(), 2L to older.toInstant()))
+        assertThat(transfers).isEqualTo(
+            mapOf(
+                (1L to 10L) to older.toInstant(),
+                (1L to 20L) to latest.toInstant(),
+                (1L to null) to unassigned.toInstant(),
+                (2L to 30L) to older.toInstant(),
+            ),
+        )
     }
 
     @Nested
