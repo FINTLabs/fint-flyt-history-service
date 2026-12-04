@@ -5,7 +5,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import no.novari.flyt.history.EventService
 import no.novari.flyt.history.repository.projections.InstanceStatisticsProjection
 import no.novari.flyt.history.repository.projections.IntegrationStatisticsProjection
-import no.novari.flyt.history.repository.projections.LastSourceApplicationTransferProjection
+import no.novari.flyt.history.repository.projections.LastIntegrationTransferProjection
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -93,46 +93,95 @@ class StatisticsMetricsPublisherTest {
         whenever(eventService.getStatisticsForAllSourceApplications()).thenReturn(mock())
         val withoutTransfer: IntegrationStatisticsProjection = mock()
         whenever(withoutTransfer.getSourceApplicationId()).thenReturn(7L)
+        whenever(withoutTransfer.getIntegrationId()).thenReturn(701L)
         whenever(eventService.getIntegrationStatistics(any(), any())).thenReturn(
             SliceImpl(listOf(withoutTransfer), PageRequest.of(0, 500), false),
             SliceImpl(emptyList(), PageRequest.of(0, 500), false),
         )
         val timestamp = OffsetDateTime.parse("2025-11-20T09:30:00+01:00")
-        val transfer: LastSourceApplicationTransferProjection = mock()
-        whenever(transfer.getSourceApplicationId()).thenReturn(6L)
-        whenever(transfer.getTimestamp()).thenReturn(timestamp)
-        whenever(eventService.getLastSourceApplicationTransfers()).thenReturn(listOf(transfer), emptyList())
+        val older = timestamp.minusDays(10)
+        val unassigned = timestamp.plusDays(2)
+        val transfers = listOf(transfer(601L, older), transfer(602L, timestamp), transfer(null, unassigned))
+        whenever(eventService.getLastIntegrationTransfers()).thenReturn(transfers, emptyList())
 
         statisticsMetricsPublisher.refreshMetrics()
 
-        val metric = "flyt.history.source.application.last.transfer.timestamp"
+        val sourceApplicationMetric = "flyt.history.source.application.last.transfer.timestamp"
+        val integrationMetric = "flyt.history.integration.last.transfer.timestamp"
+        val refreshMetric = "flyt.history.integration.last.transfer.refresh.timestamp"
         val gauge =
             meterRegistry
-                .get(metric)
+                .get(sourceApplicationMetric)
                 .tag("org_id", "fintlabs.no")
                 .tag("sourceapplication_id", "6")
                 .gauge()
         assertThat(gauge.id.baseUnit).isEqualTo("seconds")
-        assertThat(gauge.value()).isEqualTo(timestamp.toEpochSecond().toDouble())
+        assertThat(gauge.value()).isEqualTo(unassigned.toEpochSecond().toDouble())
         val withoutTransferGauge =
             meterRegistry
-                .get(metric)
+                .get(sourceApplicationMetric)
                 .tag("org_id", "fintlabs.no")
                 .tag("sourceapplication_id", "7")
                 .gauge()
         assertThat(withoutTransferGauge.value()).isZero()
+        val integrationGauges =
+            meterRegistry
+                .find(integrationMetric)
+                .tags("org_id", "fintlabs.no", "sourceapplication_id", "6")
+                .gauges()
+        assertThat(integrationGauges).allSatisfy { assertThat(it.id.baseUnit).isEqualTo("seconds") }
+        assertThat(integrationGauges.associate { it.id.getTag("integration_id") to it.value() }).isEqualTo(
+            mapOf(
+                "601" to older.toEpochSecond().toDouble(),
+                "602" to timestamp.toEpochSecond().toDouble(),
+                "unknown" to unassigned.toEpochSecond().toDouble(),
+            ),
+        )
+        assertThat(meterRegistry.find(integrationMetric).tag("integration_id", "701").gauge()).isNull()
 
         whenever(clock.instant()).thenReturn(Instant.EPOCH.plusSeconds(3599))
         statisticsMetricsPublisher.refreshMetrics()
 
-        verify(eventService).getLastSourceApplicationTransfers()
-        assertThat(gauge.value()).isEqualTo(timestamp.toEpochSecond().toDouble())
+        verify(eventService).getLastIntegrationTransfers()
+        assertThat(gauge.value()).isEqualTo(unassigned.toEpochSecond().toDouble())
 
         whenever(clock.instant()).thenReturn(Instant.EPOCH.plusSeconds(3600))
         statisticsMetricsPublisher.refreshMetrics()
 
-        verify(eventService, times(2)).getLastSourceApplicationTransfers()
-        assertThat(meterRegistry.find(metric).gauges()).isEmpty()
+        verify(eventService, times(2)).getLastIntegrationTransfers()
+        assertThat(meterRegistry.find(sourceApplicationMetric).gauges()).isEmpty()
+        assertThat(meterRegistry.find(integrationMetric).gauges()).isEmpty()
+        val refreshGauge =
+            meterRegistry
+                .get(refreshMetric)
+                .tag("org_id", "fintlabs.no")
+                .gauge()
+        assertThat(refreshGauge.value()).isEqualTo(3600.0)
+    }
+
+    @Test
+    fun `a failed transfer query does not publish a successful refresh time`() {
+        whenever(eventService.getStatisticsForAllSourceApplications()).thenReturn(mock())
+        whenever(eventService.getIntegrationStatistics(any(), any())).thenReturn(
+            SliceImpl(emptyList(), PageRequest.of(0, 500), false),
+        )
+        whenever(eventService.getLastIntegrationTransfers()).thenThrow(IllegalStateException("History unavailable"))
+
+        statisticsMetricsPublisher.refreshMetrics()
+
+        val refreshMetric = "flyt.history.integration.last.transfer.refresh.timestamp"
+        assertThat(meterRegistry.find(refreshMetric).gauge()).isNull()
+    }
+
+    private fun transfer(
+        integrationId: Long?,
+        timestamp: OffsetDateTime,
+    ): LastIntegrationTransferProjection {
+        val transfer: LastIntegrationTransferProjection = mock()
+        whenever(transfer.getSourceApplicationId()).thenReturn(6L)
+        whenever(transfer.getIntegrationId()).thenReturn(integrationId)
+        whenever(transfer.getTimestamp()).thenReturn(timestamp)
+        return transfer
     }
 
     @Test

@@ -7,6 +7,7 @@ import io.micrometer.core.instrument.Tags
 import no.novari.flyt.history.EventService
 import no.novari.flyt.history.model.statistics.IntegrationStatisticsFilter
 import no.novari.flyt.history.repository.projections.IntegrationStatisticsProjection
+import no.novari.flyt.history.repository.projections.LastIntegrationTransferProjection
 import org.springframework.core.env.Environment
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Pageable
@@ -49,6 +50,20 @@ class StatisticsMetricsPublisher(
             .baseUnit("seconds")
             .register(meterRegistry)
 
+    private val integrationLastTransferGauge =
+        MultiGauge
+            .builder(INTEGRATION_LAST_TRANSFER_METRIC)
+            .description("Last successful archive transfer per integration as Unix time. Unknown IDs are unassigned.")
+            .baseUnit("seconds")
+            .register(meterRegistry)
+
+    private val integrationLastTransferRefreshGauge =
+        MultiGauge
+            .builder(TRANSFER_REFRESH_METRIC)
+            .description("Unix time of the last successful refresh of the integration transfer timestamps.")
+            .baseUnit("seconds")
+            .register(meterRegistry)
+
     private var nextLastTransferRefresh = Instant.MIN
 
     @Scheduled(fixedDelayString = $$"${novari.flyt.history-service.metrics.refresh-ms:60000}")
@@ -62,7 +77,7 @@ class StatisticsMetricsPublisher(
             val now = clock.instant()
             if (!now.isBefore(nextLastTransferRefresh)) {
                 nextLastTransferRefresh = now.plus(1, ChronoUnit.HOURS)
-                publishSourceApplicationLastTransfers(allIntegrations)
+                publishLastTransfers(allIntegrations)
             }
         } catch (exception: Exception) {
             logger.atWarn {
@@ -106,7 +121,7 @@ class StatisticsMetricsPublisher(
     private fun publishIntegrationTotals(allIntegrations: List<IntegrationStatisticsProjection>) {
         var rows =
             allIntegrations.flatMap { integration ->
-                val integrationId = integration.getIntegrationId()?.toString() ?: "unknown"
+                val integrationId = integration.getIntegrationId()?.toString() ?: UNKNOWN_INTEGRATION_ID
                 val sourceApplicationId = integration.getSourceApplicationId()?.toString() ?: "unknown"
                 val baseTags =
                     Tags.of(
@@ -213,22 +228,44 @@ class StatisticsMetricsPublisher(
         sourceApplicationGauge.register(rows, true)
     }
 
-    private fun publishSourceApplicationLastTransfers(allIntegrations: List<IntegrationStatisticsProjection>) {
+    private fun publishLastTransfers(allIntegrations: List<IntegrationStatisticsProjection>) {
         val orgId = resolveOrgId()
-        val lastTransfers =
-            eventService.getLastSourceApplicationTransfers().associate { transfer ->
-                transfer.getSourceApplicationId() to transfer.getTimestamp().toEpochSecond()
-            }
+        val transfers = eventService.getLastIntegrationTransfers()
+        val lastTransfersBySourceApplication =
+            transfers
+                .groupBy(LastIntegrationTransferProjection::getSourceApplicationId)
+                .mapValues { (_, sourceTransfers) -> sourceTransfers.maxOf { it.getTimestamp().toEpochSecond() } }
         val sourceApplicationIds =
-            lastTransfers.keys + allIntegrations.mapNotNull(IntegrationStatisticsProjection::getSourceApplicationId)
-        val rows =
+            lastTransfersBySourceApplication.keys +
+                allIntegrations.mapNotNull(IntegrationStatisticsProjection::getSourceApplicationId)
+        val sourceApplicationRows =
             sourceApplicationIds.map { sourceApplicationId ->
                 MultiGauge.Row.of(
                     Tags.of(TAG_ORG_ID, orgId, TAG_SOURCE_APPLICATION_ID, sourceApplicationId.toString()),
-                    lastTransfers[sourceApplicationId] ?: 0L,
+                    lastTransfersBySourceApplication[sourceApplicationId] ?: 0L,
                 )
             }
-        sourceApplicationLastTransferGauge.register(rows, true)
+        val integrationRows =
+            transfers.map { transfer ->
+                MultiGauge.Row.of(
+                    Tags.of(
+                        TAG_ORG_ID,
+                        orgId,
+                        TAG_SOURCE_APPLICATION_ID,
+                        transfer.getSourceApplicationId().toString(),
+                        TAG_INTEGRATION_ID,
+                        transfer.getIntegrationId()?.toString() ?: UNKNOWN_INTEGRATION_ID,
+                    ),
+                    transfer.getTimestamp().toEpochSecond(),
+                )
+            }
+
+        sourceApplicationLastTransferGauge.register(sourceApplicationRows, true)
+        integrationLastTransferGauge.register(integrationRows, true)
+        integrationLastTransferRefreshGauge.register(
+            listOf(MultiGauge.Row.of(Tags.of(TAG_ORG_ID, orgId), clock.instant().epochSecond)),
+            true,
+        )
     }
 
     private fun safeValue(value: Long?): Number = value ?: 0
@@ -252,6 +289,8 @@ class StatisticsMetricsPublisher(
         private const val INTEGRATION_METRIC = "flyt.history.integration.count"
         private const val SOURCE_APPLICATION_METRIC = "flyt.history.source.application.count"
         private const val LAST_TRANSFER_METRIC = "flyt.history.source.application.last.transfer.timestamp"
+        private const val INTEGRATION_LAST_TRANSFER_METRIC = "flyt.history.integration.last.transfer.timestamp"
+        private const val TRANSFER_REFRESH_METRIC = "flyt.history.integration.last.transfer.refresh.timestamp"
         private const val TAG_STATUS = "status"
         private const val TAG_SOURCE_APPLICATION_ID = "sourceapplication_id"
         private const val TAG_INTEGRATION_ID = "integration_id"
@@ -264,6 +303,7 @@ class StatisticsMetricsPublisher(
         private const val SOURCE_APPLICATION_ID_NO_DATA = "__none__"
         private const val UNKNOWN_SOURCE_APPLICATION_ID = "unknown"
         private const val INTEGRATION_ID_NO_DATA = "__none__"
+        private const val UNKNOWN_INTEGRATION_ID = "unknown"
         private const val DEFAULT_PAGE_SIZE = 500
     }
 }
