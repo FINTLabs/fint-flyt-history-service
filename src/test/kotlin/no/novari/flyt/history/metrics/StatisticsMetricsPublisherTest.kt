@@ -160,17 +160,29 @@ class StatisticsMetricsPublisherTest {
     }
 
     @Test
-    fun `a failed transfer query does not publish a successful refresh time`() {
+    fun `a failed transfer query retries after five minutes and only records successful refreshes`() {
         whenever(eventService.getStatisticsForAllSourceApplications()).thenReturn(mock())
         whenever(eventService.getIntegrationStatistics(any(), any())).thenReturn(
             SliceImpl(emptyList(), PageRequest.of(0, 500), false),
         )
-        whenever(eventService.getLastIntegrationTransfers()).thenThrow(IllegalStateException("History unavailable"))
+        whenever(eventService.getLastIntegrationTransfers())
+            .thenThrow(IllegalStateException("History unavailable"))
+            .thenReturn(emptyList())
 
         statisticsMetricsPublisher.refreshMetrics()
 
         val refreshMetric = "flyt.history.integration.last.transfer.refresh.timestamp"
         assertThat(meterRegistry.find(refreshMetric).gauge()).isNull()
+
+        whenever(clock.instant()).thenReturn(Instant.EPOCH.plusSeconds(299))
+        statisticsMetricsPublisher.refreshMetrics()
+        verify(eventService).getLastIntegrationTransfers()
+        assertThat(meterRegistry.find(refreshMetric).gauge()).isNull()
+
+        whenever(clock.instant()).thenReturn(Instant.EPOCH.plusSeconds(300))
+        statisticsMetricsPublisher.refreshMetrics()
+        verify(eventService, times(2)).getLastIntegrationTransfers()
+        assertThat(meterRegistry.get(refreshMetric).gauge().value()).isEqualTo(300.0)
     }
 
     private fun transfer(

@@ -74,10 +74,14 @@ class StatisticsMetricsPublisher(
             publishIntegrationTotals(allIntegrations)
             publishSourceApplicationTotals(allIntegrations)
 
-            val now = clock.instant()
-            if (!now.isBefore(nextLastTransferRefresh)) {
-                nextLastTransferRefresh = now.plus(1, ChronoUnit.HOURS)
-                publishLastTransfers(allIntegrations)
+            if (!clock.instant().isBefore(nextLastTransferRefresh)) {
+                try {
+                    publishLastTransfers(allIntegrations)
+                } catch (exception: Exception) {
+                    nextLastTransferRefresh = clock.instant().plus(5, ChronoUnit.MINUTES)
+                    throw exception
+                }
+                nextLastTransferRefresh = clock.instant().plus(1, ChronoUnit.HOURS)
             }
         } catch (exception: Exception) {
             logger.atWarn {
