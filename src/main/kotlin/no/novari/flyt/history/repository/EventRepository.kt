@@ -20,6 +20,128 @@ import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
+private const val DESTINATION_EVENTS = """
+    WITH matching_instances AS MATERIALIZED (
+        SELECT DISTINCT source_application_id, source_application_integration_id, source_application_instance_id
+        FROM event
+        WHERE archive_instance_id IS NOT NULL
+          AND split_part(archive_instance_id, '-[', 1) = ANY (ARRAY(
+              SELECT split_part(requested.id, '-[', 1)
+              FROM unnest(CAST(:destinationInstanceIdsAsSqlArrayString AS TEXT[])) AS requested(id)
+          ))
+          AND (
+              archive_instance_id = ANY (CAST(:destinationInstanceIdsAsSqlArrayString AS TEXT[]))
+              OR split_part(archive_instance_id, '-[', 1) = ANY (CAST(:destinationInstanceIdsAsSqlArrayString AS TEXT[]))
+          )
+    ), candidate_events AS NOT MATERIALIZED (
+        SELECT event.*
+        FROM matching_instances
+        JOIN event USING (source_application_id, source_application_integration_id, source_application_instance_id)
+        WHERE :useDestinationInstanceIds = TRUE
+    )
+"""
+
+private const val ALL_EVENTS = """
+    WITH candidate_events AS NOT MATERIALIZED (SELECT * FROM event)
+"""
+
+private const val SUMMARY_COLUMNS = """
+SELECT  statusEvent.source_application_id             AS sourceApplicationId,
+        statusEvent.source_application_integration_id AS sourceApplicationIntegrationId,
+        statusEvent.source_application_instance_id    AS sourceApplicationInstanceId,
+        statusEvent.integration_id                    AS integrationId,
+        statusEvent.instance_id                       AS latestInstanceId,
+        statusEvent.timestamp                         AS latestUpdate,
+        statusEvent.name                              AS latestStatusEventName,
+        statusEvent.comment                           AS comment,
+        storageEvent.name                             AS latestStorageStatusEventName,
+        array_to_string(nameAndArchiveInstanceIdAgg.archiveInstanceIds, '||') AS destinationInstanceIds
+"""
+
+@Suppress("ktlint:standard:max-line-length")
+private const val SUMMARY_EVENTS = """
+FROM candidate_events statusEvent
+LEFT OUTER JOIN candidate_events storageEvent
+ON statusEvent.source_application_id = storageEvent.source_application_id
+AND statusEvent.source_application_integration_id = storageEvent.source_application_integration_id
+AND statusEvent.source_application_instance_id = storageEvent.source_application_instance_id
+AND storageEvent.name IN (:allInstanceStorageStatusEventNames)
+AND storageEvent.timestamp >= ALL (
+    SELECT e.timestamp
+    FROM event e
+    WHERE e.source_application_id = storageEvent.source_application_id
+    AND e.source_application_integration_id = storageEvent.source_application_integration_id
+    AND e.source_application_instance_id = storageEvent.source_application_instance_id
+    AND e.name IN (:allInstanceStorageStatusEventNames)
+)
+LEFT OUTER JOIN (
+    SELECT  source_application_id,
+            source_application_integration_id,
+            source_application_instance_id,
+            array_agg(name) AS names,
+            array_agg(archive_instance_id ORDER BY timestamp DESC) AS archiveInstanceIds
+    FROM candidate_events
+    GROUP BY source_application_id, source_application_integration_id, source_application_instance_id
+) nameAndArchiveInstanceIdAgg
+ON statusEvent.source_application_id = nameAndArchiveInstanceIdAgg.source_application_id
+AND statusEvent.source_application_integration_id = nameAndArchiveInstanceIdAgg.source_application_integration_id
+AND statusEvent.source_application_instance_id = nameAndArchiveInstanceIdAgg.source_application_instance_id
+WHERE (
+    (:useStatusEventNames = FALSE AND statusEvent.name IN (:allInstanceStatusEventNames))
+    OR (:useStatusEventNames = TRUE AND statusEvent.name IN (:statusEventNames))
+)
+AND statusEvent.timestamp >= ALL (
+    SELECT e.timestamp
+    FROM event e
+    WHERE e.source_application_id = statusEvent.source_application_id
+    AND e.source_application_integration_id = statusEvent.source_application_integration_id
+    AND e.source_application_instance_id = statusEvent.source_application_instance_id
+    AND e.name IN (:allInstanceStatusEventNames)
+)
+AND (
+    :useSourceApplicationIds = FALSE
+    OR statusEvent.source_application_id IN (:sourceApplicationIds)
+)
+AND (
+    :useSourceApplicationIntegrationIds = FALSE
+    OR statusEvent.source_application_integration_id IN (:sourceApplicationIntegrationIds)
+)
+AND (
+    :useSourceApplicationInstanceIds = FALSE
+    OR statusEvent.source_application_instance_id IN (:sourceApplicationInstanceIds)
+)
+AND (
+    :useIntegrationIds = FALSE
+    OR statusEvent.integration_id IN (:integrationIds)
+)
+AND (
+    :useLatestStatusTimestampMin = FALSE
+    OR statusEvent.timestamp >= :latestStatusTimestampMin
+)
+AND (
+    :useLatestStatusTimestampMax = FALSE
+    OR statusEvent.timestamp <= :latestStatusTimestampMax
+)
+AND (
+    (:useInstanceStorageStatusNames = FALSE AND :useInstanceStorageStatusNeverStored = FALSE)
+    OR (:useInstanceStorageStatusNames = TRUE AND storageEvent.name IN (:instanceStorageStatusNames))
+    OR (
+        storageEvent.source_application_id IS NULL
+        AND :useInstanceStorageStatusNeverStored = TRUE
+        AND :instanceStorageStatusNeverStoredValue = TRUE
+    )
+)
+AND (
+    :useAssociatedEventNames = FALSE
+    OR nameAndArchiveInstanceIdAgg.names @> CAST(:associatedEventNamesAsSqlArrayString AS CHARACTER VARYING[])
+)
+"""
+
+private const val SUMMARY_ORDER_AND_LIMIT = """
+    ORDER BY latestUpdate DESC
+    LIMIT CAST(:limit AS BIGINT)
+"""
+
 @Suppress("ktlint:standard:max-line-length")
 @Repository
 interface EventRepository : JpaRepository<EventEntity, Long> {
@@ -49,86 +171,22 @@ interface EventRepository : JpaRepository<EventEntity, Long> {
     @Query(
         value =
             """
-            SELECT count(*)
-            FROM event statusEvent
-            LEFT OUTER JOIN event storageEvent
-            ON statusEvent.source_application_id = storageEvent.source_application_id
-            AND statusEvent.source_application_integration_id = storageEvent.source_application_integration_id
-            AND statusEvent.source_application_instance_id = storageEvent.source_application_instance_id
-            AND storageEvent.name IN (:allInstanceStorageStatusEventNames)
-            AND storageEvent.timestamp >= ALL (
-                SELECT e.timestamp
-                FROM event e
-                WHERE e.source_application_id = storageEvent.source_application_id
-                AND e.source_application_integration_id = storageEvent.source_application_integration_id
-                AND e.source_application_instance_id = storageEvent.source_application_instance_id
-                AND e.name IN (:allInstanceStorageStatusEventNames)
-            )
-            LEFT OUTER JOIN (
-                SELECT  source_application_id,
-                        source_application_integration_id,
-                        source_application_instance_id,
-                        array_agg(name) AS names,
-                        array_agg(archive_instance_id) AS archiveInstanceIds
-                FROM event
-                GROUP BY source_application_id, source_application_integration_id, source_application_instance_id
-            ) nameAndArchiveInstanceIdAgg
-            ON statusEvent.source_application_id = nameAndArchiveInstanceIdAgg.source_application_id
-            AND statusEvent.source_application_integration_id = nameAndArchiveInstanceIdAgg.source_application_integration_id
-            AND statusEvent.source_application_instance_id = nameAndArchiveInstanceIdAgg.source_application_instance_id
-            WHERE (
-                (:useStatusEventNames = FALSE AND statusEvent.name IN (:allInstanceStatusEventNames))
-                OR (:useStatusEventNames = TRUE AND statusEvent.name IN (:statusEventNames))
-            )
-            AND statusEvent.timestamp >= ALL (
-                SELECT e.timestamp
-                FROM event e
-                WHERE e.source_application_id = statusEvent.source_application_id
-                AND e.source_application_integration_id = statusEvent.source_application_integration_id
-                AND e.source_application_instance_id = statusEvent.source_application_instance_id
-                AND e.name IN (:allInstanceStatusEventNames)
-            )
-            AND (
-                :useSourceApplicationIds = FALSE
-                OR statusEvent.source_application_id IN (:sourceApplicationIds)
-            )
-            AND (
-                :useSourceApplicationIntegrationIds = FALSE
-                OR statusEvent.source_application_integration_id IN (:sourceApplicationIntegrationIds)
-            )
-            AND (
-                :useSourceApplicationInstanceIds = FALSE
-                OR statusEvent.source_application_instance_id IN (:sourceApplicationInstanceIds)
-            )
-            AND (
-                :useIntegrationIds = FALSE
-                OR statusEvent.integration_id IN (:integrationIds)
-            )
-            AND (
-                :useLatestStatusTimestampMin = FALSE
-                OR statusEvent.timestamp >= :latestStatusTimestampMin
-            )
-            AND (
-                :useLatestStatusTimestampMax = FALSE
-                OR statusEvent.timestamp <= :latestStatusTimestampMax
-            )
-            AND (
-                (:useInstanceStorageStatusNames = FALSE AND :useInstanceStorageStatusNeverStored = FALSE)
-                OR (:useInstanceStorageStatusNames = TRUE AND storageEvent.name IN (:instanceStorageStatusNames))
-                OR (
-                    storageEvent.source_application_id IS NULL
-                    AND :useInstanceStorageStatusNeverStored = TRUE
-                    AND :instanceStorageStatusNeverStoredValue = TRUE
+            SELECT CAST(SUM(total) AS BIGINT)
+            FROM (
+                (
+                    $ALL_EVENTS
+                    SELECT count(*) AS total
+                    $SUMMARY_EVENTS
+                    AND :useDestinationInstanceIds = FALSE
                 )
-            )
-            AND (
-                :useAssociatedEventNames = FALSE
-                OR nameAndArchiveInstanceIdAgg.names @> CAST(:associatedEventNamesAsSqlArrayString AS CHARACTER VARYING[])
-            )
-            AND (
-                :useDestinationInstanceIds = FALSE
-                OR nameAndArchiveInstanceIdAgg.archiveInstanceIds && CAST(:destinationInstanceIdsAsSqlArrayString AS CHARACTER VARYING[])
-            )
+                UNION ALL
+                (
+                    $DESTINATION_EVENTS
+                    SELECT count(*) AS total
+                    $SUMMARY_EVENTS
+                    AND :useDestinationInstanceIds = TRUE
+                )
+            ) counts
             """,
         nativeQuery = true,
     )
@@ -204,101 +262,26 @@ interface EventRepository : JpaRepository<EventEntity, Long> {
     @Query(
         value =
             """
-             SELECT  statusEvent.source_application_id             AS sourceApplicationId,
-                     statusEvent.source_application_integration_id AS sourceApplicationIntegrationId,
-                     statusEvent.source_application_instance_id    AS sourceApplicationInstanceId,
-                     statusEvent.integration_id                    AS integrationId,
-                     statusEvent.instance_id                       AS latestInstanceId,
-                     statusEvent.timestamp                         AS latestUpdate,
-                     statusEvent.name                              AS latestStatusEventName,
-                     statusEvent.comment                           AS comment,
-                     storageEvent.name                             AS latestStorageStatusEventName,
-                     array_to_string(nameAndArchiveInstanceIdAgg.archiveInstanceIds, '||') AS destinationInstanceIds
-             FROM event statusEvent
-             LEFT OUTER JOIN event storageEvent
-             ON statusEvent.source_application_id = storageEvent.source_application_id
-             AND statusEvent.source_application_integration_id = storageEvent.source_application_integration_id
-             AND statusEvent.source_application_instance_id = storageEvent.source_application_instance_id
-             AND storageEvent.name IN (:allInstanceStorageStatusEventNames)
-             AND storageEvent.timestamp >= ALL (
-                 SELECT e.timestamp
-                 FROM event e
-                 WHERE e.source_application_id = storageEvent.source_application_id
-                 AND e.source_application_integration_id = storageEvent.source_application_integration_id
-                 AND e.source_application_instance_id = storageEvent.source_application_instance_id
-                 AND e.name IN (:allInstanceStorageStatusEventNames)
-             )
-             LEFT OUTER JOIN (
-                 SELECT  source_application_id,
-                         source_application_integration_id,
-                         source_application_instance_id,
-                         array_agg(name) AS names,
-                         array_agg(archive_instance_id ORDER BY timestamp DESC) AS archiveInstanceIds
-                 FROM event
-                 GROUP BY source_application_id, source_application_integration_id, source_application_instance_id
-             ) nameAndArchiveInstanceIdAgg
-             ON statusEvent.source_application_id = nameAndArchiveInstanceIdAgg.source_application_id
-             AND statusEvent.source_application_integration_id = nameAndArchiveInstanceIdAgg.source_application_integration_id
-             AND statusEvent.source_application_instance_id = nameAndArchiveInstanceIdAgg.source_application_instance_id
-             WHERE (
-                 (:useStatusEventNames = FALSE AND statusEvent.name IN (:allInstanceStatusEventNames))
-                 OR (:useStatusEventNames = TRUE AND statusEvent.name IN (:statusEventNames))
-             )
-             AND statusEvent.timestamp >= ALL (
-                 SELECT e.timestamp
-                 FROM event e
-                 WHERE e.source_application_id = statusEvent.source_application_id
-                 AND e.source_application_integration_id = statusEvent.source_application_integration_id
-                 AND e.source_application_instance_id = statusEvent.source_application_instance_id
-                 AND e.name IN (:allInstanceStatusEventNames)
-             )
-             AND (
-                 :useSourceApplicationIds = FALSE
-                 OR statusEvent.source_application_id IN (:sourceApplicationIds)
-             )
-             AND (
-                 :useSourceApplicationIntegrationIds = FALSE
-                 OR statusEvent.source_application_integration_id IN (:sourceApplicationIntegrationIds)
-             )
-             AND (
-                 :useSourceApplicationInstanceIds = FALSE
-                 OR statusEvent.source_application_instance_id IN (:sourceApplicationInstanceIds)
-             )
-             AND (
-                 :useIntegrationIds = FALSE
-                 OR statusEvent.integration_id IN (:integrationIds)
-             )
-             AND (
-                 :useLatestStatusTimestampMin = FALSE
-                 OR statusEvent.timestamp >= :latestStatusTimestampMin
-             )
-             AND (
-                 :useLatestStatusTimestampMax = FALSE
-                 OR statusEvent.timestamp <= :latestStatusTimestampMax
-             )
-             AND (
-                 (:useInstanceStorageStatusNames = FALSE AND :useInstanceStorageStatusNeverStored = FALSE)
-                 OR (:useInstanceStorageStatusNames = TRUE AND storageEvent.name IN (:instanceStorageStatusNames))
-                 OR (
-                     storageEvent.source_application_id IS NULL
-                     AND :useInstanceStorageStatusNeverStored = TRUE
-                     AND :instanceStorageStatusNeverStoredValue = TRUE
-                 )
-             )
-             AND (
-                 :useAssociatedEventNames = FALSE
-                 OR nameAndArchiveInstanceIdAgg.names @> CAST(:associatedEventNamesAsSqlArrayString AS CHARACTER VARYING[])
-             )
-             AND (
-                 :useDestinationInstanceIds = FALSE
-                 OR nameAndArchiveInstanceIdAgg.archiveInstanceIds && CAST(:destinationInstanceIdsAsSqlArrayString AS CHARACTER VARYING[])
-             )
-             ORDER BY latestUpdate DESC
-             LIMIT :limit
-             """,
+            (
+                $ALL_EVENTS
+                $SUMMARY_COLUMNS
+                $SUMMARY_EVENTS
+                AND :useDestinationInstanceIds = FALSE
+                $SUMMARY_ORDER_AND_LIMIT
+            )
+            UNION ALL
+            (
+                $DESTINATION_EVENTS
+                $SUMMARY_COLUMNS
+                $SUMMARY_EVENTS
+                AND :useDestinationInstanceIds = TRUE
+                $SUMMARY_ORDER_AND_LIMIT
+            )
+            ORDER BY latestUpdate DESC
+            """,
         nativeQuery = true,
     )
-    fun getInstanceFlowSummariesWithLimit(
+    fun queryInstanceFlowSummaries(
         @Param("useSourceApplicationIds") useSourceApplicationIds: Boolean,
         @Param("sourceApplicationIds") sourceApplicationIds: Collection<Long>,
         @Param("useSourceApplicationIntegrationIds") useSourceApplicationIntegrationIds: Boolean,
@@ -323,130 +306,7 @@ interface EventRepository : JpaRepository<EventEntity, Long> {
         @Param("latestStatusTimestampMax") latestStatusTimestampMax: OffsetDateTime,
         @Param("allInstanceStatusEventNames") allInstanceStatusEventNames: Collection<String>,
         @Param("allInstanceStorageStatusEventNames") allInstanceStorageStatusEventNames: Collection<String>,
-        @Param("limit") limit: Int,
-    ): List<InstanceFlowSummaryNativeProjection>
-
-    @Query(
-        value =
-            """
-             SELECT  statusEvent.source_application_id             AS sourceApplicationId,
-                     statusEvent.source_application_integration_id AS sourceApplicationIntegrationId,
-                     statusEvent.source_application_instance_id    AS sourceApplicationInstanceId,
-                     statusEvent.integration_id                    AS integrationId,
-                     statusEvent.instance_id                       AS latestInstanceId,
-                     statusEvent.timestamp                         AS latestUpdate,
-                     statusEvent.name                              AS latestStatusEventName,
-                     statusEvent.comment                           AS comment,
-                     storageEvent.name                             AS latestStorageStatusEventName,
-                     array_to_string(nameAndArchiveInstanceIdAgg.archiveInstanceIds, '||') AS destinationInstanceIds
-             FROM event statusEvent
-             LEFT OUTER JOIN event storageEvent
-             ON statusEvent.source_application_id = storageEvent.source_application_id
-             AND statusEvent.source_application_integration_id = storageEvent.source_application_integration_id
-             AND statusEvent.source_application_instance_id = storageEvent.source_application_instance_id
-             AND storageEvent.name IN (:allInstanceStorageStatusEventNames)
-             AND storageEvent.timestamp >= ALL (
-                 SELECT e.timestamp
-                 FROM event e
-                 WHERE e.source_application_id = storageEvent.source_application_id
-                 AND e.source_application_integration_id = storageEvent.source_application_integration_id
-                 AND e.source_application_instance_id = storageEvent.source_application_instance_id
-                 AND e.name IN (:allInstanceStorageStatusEventNames)
-             )
-             LEFT OUTER JOIN (
-                 SELECT  source_application_id,
-                         source_application_integration_id,
-                         source_application_instance_id,
-                         array_agg(name) AS names,
-                         array_agg(archive_instance_id ORDER BY timestamp DESC) AS archiveInstanceIds
-                 FROM event
-                 GROUP BY source_application_id, source_application_integration_id, source_application_instance_id
-             ) nameAndArchiveInstanceIdAgg
-             ON statusEvent.source_application_id = nameAndArchiveInstanceIdAgg.source_application_id
-             AND statusEvent.source_application_integration_id = nameAndArchiveInstanceIdAgg.source_application_integration_id
-             AND statusEvent.source_application_instance_id = nameAndArchiveInstanceIdAgg.source_application_instance_id
-             WHERE (
-                 (:useStatusEventNames = FALSE AND statusEvent.name IN (:allInstanceStatusEventNames))
-                 OR (:useStatusEventNames = TRUE AND statusEvent.name IN (:statusEventNames))
-             )
-             AND statusEvent.timestamp >= ALL (
-                 SELECT e.timestamp
-                 FROM event e
-                 WHERE e.source_application_id = statusEvent.source_application_id
-                 AND e.source_application_integration_id = statusEvent.source_application_integration_id
-                 AND e.source_application_instance_id = statusEvent.source_application_instance_id
-                 AND e.name IN (:allInstanceStatusEventNames)
-             )
-             AND (
-                 :useSourceApplicationIds = FALSE
-                 OR statusEvent.source_application_id IN (:sourceApplicationIds)
-             )
-             AND (
-                 :useSourceApplicationIntegrationIds = FALSE
-                 OR statusEvent.source_application_integration_id IN (:sourceApplicationIntegrationIds)
-             )
-             AND (
-                 :useSourceApplicationInstanceIds = FALSE
-                 OR statusEvent.source_application_instance_id IN (:sourceApplicationInstanceIds)
-             )
-             AND (
-                 :useIntegrationIds = FALSE
-                 OR statusEvent.integration_id IN (:integrationIds)
-             )
-             AND (
-                 :useLatestStatusTimestampMin = FALSE
-                 OR statusEvent.timestamp >= :latestStatusTimestampMin
-             )
-             AND (
-                 :useLatestStatusTimestampMax = FALSE
-                 OR statusEvent.timestamp <= :latestStatusTimestampMax
-             )
-             AND (
-                 (:useInstanceStorageStatusNames = FALSE AND :useInstanceStorageStatusNeverStored = FALSE)
-                 OR (:useInstanceStorageStatusNames = TRUE AND storageEvent.name IN (:instanceStorageStatusNames))
-                 OR (
-                     storageEvent.source_application_id IS NULL
-                     AND :useInstanceStorageStatusNeverStored = TRUE
-                     AND :instanceStorageStatusNeverStoredValue = TRUE
-                 )
-             )
-             AND (
-                 :useAssociatedEventNames = FALSE
-                 OR nameAndArchiveInstanceIdAgg.names @> CAST(:associatedEventNamesAsSqlArrayString AS CHARACTER VARYING[])
-             )
-             AND (
-                 :useDestinationInstanceIds = FALSE
-                 OR nameAndArchiveInstanceIdAgg.archiveInstanceIds && CAST(:destinationInstanceIdsAsSqlArrayString AS CHARACTER VARYING[])
-             )
-             ORDER BY latestUpdate DESC
-             """,
-        nativeQuery = true,
-    )
-    fun getInstanceFlowSummariesWithoutLimit(
-        @Param("useSourceApplicationIds") useSourceApplicationIds: Boolean,
-        @Param("sourceApplicationIds") sourceApplicationIds: Collection<Long>,
-        @Param("useSourceApplicationIntegrationIds") useSourceApplicationIntegrationIds: Boolean,
-        @Param("sourceApplicationIntegrationIds") sourceApplicationIntegrationIds: Collection<String>,
-        @Param("useSourceApplicationInstanceIds") useSourceApplicationInstanceIds: Boolean,
-        @Param("sourceApplicationInstanceIds") sourceApplicationInstanceIds: Collection<String>,
-        @Param("useIntegrationIds") useIntegrationIds: Boolean,
-        @Param("integrationIds") integrationIds: Collection<Long>,
-        @Param("useStatusEventNames") useStatusEventNames: Boolean,
-        @Param("statusEventNames") statusEventNames: Collection<String>,
-        @Param("useInstanceStorageStatusNames") useInstanceStorageStatusNames: Boolean,
-        @Param("instanceStorageStatusNames") instanceStorageStatusNames: Collection<String>,
-        @Param("useInstanceStorageStatusNeverStored") useInstanceStorageStatusNeverStored: Boolean,
-        @Param("instanceStorageStatusNeverStoredValue") instanceStorageStatusNeverStoredValue: Boolean,
-        @Param("useAssociatedEventNames") useAssociatedEventNames: Boolean,
-        @Param("associatedEventNamesAsSqlArrayString") associatedEventNamesAsSqlArrayString: String,
-        @Param("useDestinationInstanceIds") useDestinationInstanceIds: Boolean,
-        @Param("destinationInstanceIdsAsSqlArrayString") destinationInstanceIdsAsSqlArrayString: String,
-        @Param("useLatestStatusTimestampMin") useLatestStatusTimestampMin: Boolean,
-        @Param("latestStatusTimestampMin") latestStatusTimestampMin: OffsetDateTime,
-        @Param("useLatestStatusTimestampMax") useLatestStatusTimestampMax: Boolean,
-        @Param("latestStatusTimestampMax") latestStatusTimestampMax: OffsetDateTime,
-        @Param("allInstanceStatusEventNames") allInstanceStatusEventNames: Collection<String>,
-        @Param("allInstanceStorageStatusEventNames") allInstanceStorageStatusEventNames: Collection<String>,
+        @Param("limit") limit: Int?,
     ): List<InstanceFlowSummaryNativeProjection>
 
     fun getInstanceFlowSummaries(
@@ -485,62 +345,33 @@ interface EventRepository : JpaRepository<EventEntity, Long> {
         val latestStatusTimestampMax = timeQueryFilter?.latestStatusTimestampMax ?: DEFAULT_MAX_TIMESTAMP
 
         val rows =
-            if (limit != null) {
-                getInstanceFlowSummariesWithLimit(
-                    useSourceApplicationIds = useSourceApplicationIds,
-                    sourceApplicationIds = sourceApplicationIds,
-                    useSourceApplicationIntegrationIds = useSourceApplicationIntegrationIds,
-                    sourceApplicationIntegrationIds = sourceApplicationIntegrationIds,
-                    useSourceApplicationInstanceIds = useSourceApplicationInstanceIds,
-                    sourceApplicationInstanceIds = sourceApplicationInstanceIds,
-                    useIntegrationIds = useIntegrationIds,
-                    integrationIds = integrationIds,
-                    useStatusEventNames = useStatusEventNames,
-                    statusEventNames = statusEventNames,
-                    useInstanceStorageStatusNames = useInstanceStorageStatusNames,
-                    instanceStorageStatusNames = instanceStorageStatusNames,
-                    useInstanceStorageStatusNeverStored = useInstanceStorageStatusNeverStored,
-                    instanceStorageStatusNeverStoredValue = instanceStorageStatusNeverStoredValue,
-                    useAssociatedEventNames = useAssociatedEventNames,
-                    associatedEventNamesAsSqlArrayString = associatedEventNamesAsSqlArrayString,
-                    useDestinationInstanceIds = useDestinationInstanceIds,
-                    destinationInstanceIdsAsSqlArrayString = destinationInstanceIdsAsSqlArrayString,
-                    useLatestStatusTimestampMin = useLatestStatusTimestampMin,
-                    latestStatusTimestampMin = latestStatusTimestampMin,
-                    useLatestStatusTimestampMax = useLatestStatusTimestampMax,
-                    latestStatusTimestampMax = latestStatusTimestampMax,
-                    allInstanceStatusEventNames = allInstanceStatusEventNames,
-                    allInstanceStorageStatusEventNames = allInstanceStorageStatusEventNames,
-                    limit = limit,
-                )
-            } else {
-                getInstanceFlowSummariesWithoutLimit(
-                    useSourceApplicationIds = useSourceApplicationIds,
-                    sourceApplicationIds = sourceApplicationIds,
-                    useSourceApplicationIntegrationIds = useSourceApplicationIntegrationIds,
-                    sourceApplicationIntegrationIds = sourceApplicationIntegrationIds,
-                    useSourceApplicationInstanceIds = useSourceApplicationInstanceIds,
-                    sourceApplicationInstanceIds = sourceApplicationInstanceIds,
-                    useIntegrationIds = useIntegrationIds,
-                    integrationIds = integrationIds,
-                    useStatusEventNames = useStatusEventNames,
-                    statusEventNames = statusEventNames,
-                    useInstanceStorageStatusNames = useInstanceStorageStatusNames,
-                    instanceStorageStatusNames = instanceStorageStatusNames,
-                    useInstanceStorageStatusNeverStored = useInstanceStorageStatusNeverStored,
-                    instanceStorageStatusNeverStoredValue = instanceStorageStatusNeverStoredValue,
-                    useAssociatedEventNames = useAssociatedEventNames,
-                    associatedEventNamesAsSqlArrayString = associatedEventNamesAsSqlArrayString,
-                    useDestinationInstanceIds = useDestinationInstanceIds,
-                    destinationInstanceIdsAsSqlArrayString = destinationInstanceIdsAsSqlArrayString,
-                    useLatestStatusTimestampMin = useLatestStatusTimestampMin,
-                    latestStatusTimestampMin = latestStatusTimestampMin,
-                    useLatestStatusTimestampMax = useLatestStatusTimestampMax,
-                    latestStatusTimestampMax = latestStatusTimestampMax,
-                    allInstanceStatusEventNames = allInstanceStatusEventNames,
-                    allInstanceStorageStatusEventNames = allInstanceStorageStatusEventNames,
-                )
-            }
+            queryInstanceFlowSummaries(
+                useSourceApplicationIds = useSourceApplicationIds,
+                sourceApplicationIds = sourceApplicationIds,
+                useSourceApplicationIntegrationIds = useSourceApplicationIntegrationIds,
+                sourceApplicationIntegrationIds = sourceApplicationIntegrationIds,
+                useSourceApplicationInstanceIds = useSourceApplicationInstanceIds,
+                sourceApplicationInstanceIds = sourceApplicationInstanceIds,
+                useIntegrationIds = useIntegrationIds,
+                integrationIds = integrationIds,
+                useStatusEventNames = useStatusEventNames,
+                statusEventNames = statusEventNames,
+                useInstanceStorageStatusNames = useInstanceStorageStatusNames,
+                instanceStorageStatusNames = instanceStorageStatusNames,
+                useInstanceStorageStatusNeverStored = useInstanceStorageStatusNeverStored,
+                instanceStorageStatusNeverStoredValue = instanceStorageStatusNeverStoredValue,
+                useAssociatedEventNames = useAssociatedEventNames,
+                associatedEventNamesAsSqlArrayString = associatedEventNamesAsSqlArrayString,
+                useDestinationInstanceIds = useDestinationInstanceIds,
+                destinationInstanceIdsAsSqlArrayString = destinationInstanceIdsAsSqlArrayString,
+                useLatestStatusTimestampMin = useLatestStatusTimestampMin,
+                latestStatusTimestampMin = latestStatusTimestampMin,
+                useLatestStatusTimestampMax = useLatestStatusTimestampMax,
+                latestStatusTimestampMax = latestStatusTimestampMax,
+                allInstanceStatusEventNames = allInstanceStatusEventNames,
+                allInstanceStorageStatusEventNames = allInstanceStorageStatusEventNames,
+                limit = limit,
+            )
 
         return rows.map { nativeProjection ->
             InstanceFlowSummaryProjection

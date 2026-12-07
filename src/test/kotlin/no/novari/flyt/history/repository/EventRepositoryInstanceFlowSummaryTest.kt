@@ -36,6 +36,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
@@ -122,6 +123,36 @@ class EventRepositoryInstanceFlowSummaryTest {
             }
             throw e
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "20/07308, true",
+        "$DESTINATION_INSTANCE_ID_2, true",
+        "20/0730, false",
+        "20/07308-[19], false",
+    )
+    fun filtersByFullDestinationIdOrCaseNumber(
+        destinationId: String,
+        matches: Boolean,
+    ) {
+        val filter = InstanceFlowSummariesQueryFilter(destinationIds = listOf(destinationId))
+        val expected = if (matches) listOf(SA3_4_4.expectedSummary) else emptyList()
+
+        for (limit in listOf(10, null)) {
+            val summaries =
+                eventRepository.getInstanceFlowSummaries(
+                    filter,
+                    ALL_STATUS_EVENT_NAMES,
+                    ALL_STORAGE_STATUS_EVENT_NAMES,
+                    limit,
+                )
+            assertThat(summaries).isEqualTo(expected)
+        }
+        val count =
+            eventRepository
+                .getInstanceFlowSummariesTotalCount(filter, ALL_STATUS_EVENT_NAMES, ALL_STORAGE_STATUS_EVENT_NAMES)
+        assertThat(count).isEqualTo(expected.size.toLong())
     }
 
     companion object {
