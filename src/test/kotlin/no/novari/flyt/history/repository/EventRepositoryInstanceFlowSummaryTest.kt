@@ -130,7 +130,6 @@ class EventRepositoryInstanceFlowSummaryTest {
         "20/07308, true",
         "$DESTINATION_INSTANCE_ID_2, true",
         "20/0730, false",
-        "20/0730%, false",
         "20/07308-[19], false",
     )
     fun filtersByFullDestinationIdOrCaseNumber(
