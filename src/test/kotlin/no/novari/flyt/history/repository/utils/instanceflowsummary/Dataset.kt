@@ -20,7 +20,7 @@ class Dataset private constructor() {
         const val SA_INSTANCE_ID_4 = "testSourceApplicationInstanceId4"
 
         const val DESTINATION_INSTANCE_ID_1 = "testDestinationInstanceId1"
-        const val DESTINATION_INSTANCE_ID_2 = "testDestinationInstanceId2"
+        const val DESTINATION_INSTANCE_ID_2 = "20/07308-[18]"
 
         const val STATUS_EVENT_NAME_1 = "testStatusEventName1"
         const val STATUS_EVENT_NAME_2 = "testStatusEventName2"

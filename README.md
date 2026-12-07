@@ -71,7 +71,7 @@ time filter type can be active.
 multi-value query params.
 - `statuses`, `latestStatusEvents`, `storageStatuses`, `associatedEvents` — enums matching `InstanceStatus`,
 `EventCategory`, and `InstanceStorageStatus`.
-- `destinationIds` — filter by archive instance IDs.
+- `destinationIds` — filter by full archive instance IDs or the case number before `-[` (e.g. `20/07308` matches `20/07308-[18]`).
 - Custom validators ensure only one status filter (either `statuses` or `latestStatusEvents`) and that manual time
 windows have `min <= max`.
 

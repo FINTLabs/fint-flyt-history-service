@@ -20,6 +20,17 @@ import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
+private const val DESTINATION_IDS_MATCH = """
+    :useDestinationInstanceIds = FALSE
+    OR nameAndArchiveInstanceIdAgg.archiveInstanceIds
+        && CAST(:destinationInstanceIdsAsSqlArrayString AS CHARACTER VARYING[])
+    OR EXISTS (
+        SELECT 1
+        FROM unnest(nameAndArchiveInstanceIdAgg.archiveInstanceIds) AS archive(id)
+        WHERE split_part(archive.id, '-[', 1) = ANY (CAST(:destinationInstanceIdsAsSqlArrayString AS CHARACTER VARYING[]))
+    )
+"""
+
 @Suppress("ktlint:standard:max-line-length")
 @Repository
 interface EventRepository : JpaRepository<EventEntity, Long> {
@@ -125,10 +136,7 @@ interface EventRepository : JpaRepository<EventEntity, Long> {
                 :useAssociatedEventNames = FALSE
                 OR nameAndArchiveInstanceIdAgg.names @> CAST(:associatedEventNamesAsSqlArrayString AS CHARACTER VARYING[])
             )
-            AND (
-                :useDestinationInstanceIds = FALSE
-                OR nameAndArchiveInstanceIdAgg.archiveInstanceIds && CAST(:destinationInstanceIdsAsSqlArrayString AS CHARACTER VARYING[])
-            )
+            AND ($DESTINATION_IDS_MATCH)
             """,
         nativeQuery = true,
     )
@@ -289,10 +297,7 @@ interface EventRepository : JpaRepository<EventEntity, Long> {
                  :useAssociatedEventNames = FALSE
                  OR nameAndArchiveInstanceIdAgg.names @> CAST(:associatedEventNamesAsSqlArrayString AS CHARACTER VARYING[])
              )
-             AND (
-                 :useDestinationInstanceIds = FALSE
-                 OR nameAndArchiveInstanceIdAgg.archiveInstanceIds && CAST(:destinationInstanceIdsAsSqlArrayString AS CHARACTER VARYING[])
-             )
+             AND ($DESTINATION_IDS_MATCH)
              ORDER BY latestUpdate DESC
              LIMIT :limit
              """,
@@ -414,10 +419,7 @@ interface EventRepository : JpaRepository<EventEntity, Long> {
                  :useAssociatedEventNames = FALSE
                  OR nameAndArchiveInstanceIdAgg.names @> CAST(:associatedEventNamesAsSqlArrayString AS CHARACTER VARYING[])
              )
-             AND (
-                 :useDestinationInstanceIds = FALSE
-                 OR nameAndArchiveInstanceIdAgg.archiveInstanceIds && CAST(:destinationInstanceIdsAsSqlArrayString AS CHARACTER VARYING[])
-             )
+             AND ($DESTINATION_IDS_MATCH)
              ORDER BY latestUpdate DESC
              """,
         nativeQuery = true,
