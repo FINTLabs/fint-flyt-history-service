@@ -151,11 +151,7 @@ class HistoryControllerWebMvcTest {
 
     @Test
     fun `integration statistics endpoint returns stable content without slice metadata`() {
-        val candidateSourceApplicationIds = setOf(1L)
-        whenever(eventService.findDistinctSourceApplicationIds()).thenReturn(candidateSourceApplicationIds)
-        whenever(
-            authorizationService.getUserAuthorizedSourceApplicationIds(candidateSourceApplicationIds),
-        ).thenReturn(setOf(1L))
+        whenever(authorizationService.getUserAuthorizedSourceApplicationIds()).thenReturn(setOf(1L))
         whenever(eventService.getIntegrationStatistics(any(), any()))
             .thenReturn(SliceImpl(listOf(testProjection()), PageRequest.of(0, 20), false))
 
@@ -172,11 +168,7 @@ class HistoryControllerWebMvcTest {
 
     @Test
     fun `integration statistics endpoint returns empty content when user has no authorized source applications`() {
-        val candidateSourceApplicationIds = setOf(1L)
-        whenever(eventService.findDistinctSourceApplicationIds()).thenReturn(candidateSourceApplicationIds)
-        whenever(
-            authorizationService.getUserAuthorizedSourceApplicationIds(candidateSourceApplicationIds),
-        ).thenReturn(emptySet())
+        whenever(authorizationService.getUserAuthorizedSourceApplicationIds()).thenReturn(emptySet())
 
         mockMvc
             .perform(

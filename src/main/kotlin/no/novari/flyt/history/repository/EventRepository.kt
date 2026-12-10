@@ -142,6 +142,19 @@ private const val SUMMARY_ORDER_AND_LIMIT = """
     LIMIT CAST(:limit AS BIGINT)
 """
 
+// Keep ties and the existing SQL behavior for status events with missing timestamps.
+private const val LATEST_STATISTICS_EVENT = """
+    AND NOT EXISTS (
+        SELECT 1
+        FROM EventEntity e1
+        WHERE e1.instanceFlowHeaders.sourceApplicationId = e.instanceFlowHeaders.sourceApplicationId
+          AND e1.instanceFlowHeaders.sourceApplicationIntegrationId = e.instanceFlowHeaders.sourceApplicationIntegrationId
+          AND e1.instanceFlowHeaders.sourceApplicationInstanceId = e.instanceFlowHeaders.sourceApplicationInstanceId
+          AND e1.name IN :#{#eventNamesPerInstanceStatus.allStatusEventNames}
+          AND (e1.timestamp > e.timestamp OR e1.timestamp IS NULL OR e.timestamp IS NULL)
+    )
+"""
+
 @Suppress("ktlint:standard:max-line-length")
 @Repository
 interface EventRepository : JpaRepository<EventEntity, Long> {
@@ -505,16 +518,10 @@ interface EventRepository : JpaRepository<EventEntity, Long> {
              AND (:#{#integrationIds.empty} IS TRUE
                  OR e.instanceFlowHeaders.integrationId IN :#{#integrationIds})
              AND e.name IN :#{#eventNamesPerInstanceStatus.allStatusEventNames}
-             AND e.timestamp >= ALL(
-                SELECT e1.timestamp
-                FROM EventEntity e1
-                WHERE e1.instanceFlowHeaders.sourceApplicationId = e.instanceFlowHeaders.sourceApplicationId
-                  AND e1.instanceFlowHeaders.sourceApplicationIntegrationId = e.instanceFlowHeaders.sourceApplicationIntegrationId
-                  AND e1.instanceFlowHeaders.sourceApplicationInstanceId = e.instanceFlowHeaders.sourceApplicationInstanceId
-                  AND e1.name IN :#{#eventNamesPerInstanceStatus.allStatusEventNames}
-             )
-             GROUP BY e.instanceFlowHeaders.sourceApplicationId, e.instanceFlowHeaders.integrationId
-            """,
+            """ + LATEST_STATISTICS_EVENT +
+                """
+                GROUP BY e.instanceFlowHeaders.sourceApplicationId, e.instanceFlowHeaders.integrationId
+                """,
     )
     fun getIntegrationStatistics(
         sourceApplicationIds: Collection<Long>,
@@ -540,15 +547,7 @@ interface EventRepository : JpaRepository<EventEntity, Long> {
         WHERE :#{#sourceApplicationIds != null && !#sourceApplicationIds.empty} IS TRUE
         AND e.instanceFlowHeaders.sourceApplicationId IN :#{#sourceApplicationIds}
         AND e.name IN :#{#eventNamesPerInstanceStatus.allStatusEventNames}
-        AND e.timestamp >= ALL(
-           SELECT e1.timestamp
-           FROM EventEntity e1
-           WHERE e1.instanceFlowHeaders.sourceApplicationId = e.instanceFlowHeaders.sourceApplicationId
-             AND e1.instanceFlowHeaders.sourceApplicationIntegrationId = e.instanceFlowHeaders.sourceApplicationIntegrationId
-             AND e1.instanceFlowHeaders.sourceApplicationInstanceId = e.instanceFlowHeaders.sourceApplicationInstanceId
-             AND e1.name IN :#{#eventNamesPerInstanceStatus.allStatusEventNames}
-       )
-       """,
+            """ + LATEST_STATISTICS_EVENT,
     )
     fun getTotalStatistics(
         sourceApplicationIds: Collection<Long>?,
@@ -569,15 +568,7 @@ interface EventRepository : JpaRepository<EventEntity, Long> {
                    AS failed
         FROM EventEntity e
         WHERE e.name IN :#{#eventNamesPerInstanceStatus.allStatusEventNames}
-        AND e.timestamp >= ALL(
-           SELECT e1.timestamp
-           FROM EventEntity e1
-           WHERE e1.instanceFlowHeaders.sourceApplicationId = e.instanceFlowHeaders.sourceApplicationId
-             AND e1.instanceFlowHeaders.sourceApplicationIntegrationId = e.instanceFlowHeaders.sourceApplicationIntegrationId
-             AND e1.instanceFlowHeaders.sourceApplicationInstanceId = e.instanceFlowHeaders.sourceApplicationInstanceId
-             AND e1.name IN :#{#eventNamesPerInstanceStatus.allStatusEventNames}
-       )
-       """,
+            """ + LATEST_STATISTICS_EVENT,
     )
     fun getTotalStatisticsForAllSourceApplications(
         eventNamesPerInstanceStatus: EventNamesPerInstanceStatus,

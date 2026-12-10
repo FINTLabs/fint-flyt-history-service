@@ -919,6 +919,32 @@ class EventRepositoryTest {
         }
 
         @Test
+        fun `latest status selection keeps ties and checks events outside the integration filter`() {
+            val timestamp = odt(2024, 1, 1, 12, 0)
+            val received = EventCategory.INSTANCE_RECEIVED.eventName
+            val dispatched = EventCategory.INSTANCE_DISPATCHED.eventName
+            val rejected = EventCategory.INSTANCE_MANUALLY_REJECTED.eventName
+            val statusEvents = eventCategorizationService.eventNamesPerInstanceStatus
+            save(
+                event(1L, "source", "tie", received, timestamp, integrationId = 10L),
+                event(1L, "source", "tie", dispatched, timestamp, integrationId = 10L),
+                event(1L, "source", "changed-integration", received, timestamp, integrationId = 10L),
+                event(1L, "source", "changed-integration", rejected, timestamp.plusSeconds(1), integrationId = 20L),
+                event(1L, "source", "missing-timestamp", received, timestamp, integrationId = 10L),
+                event(1L, "source", "missing-timestamp", dispatched, null, integrationId = 10L),
+                event(1L, "source", null, received, null, integrationId = 10L),
+            )
+
+            val filter = IntegrationStatisticsQueryFilter.builder().integrationIds(listOf(10L)).build()
+            assertIntegrationStatistics(
+                eventRepository.getIntegrationStatistics(filter, statusEvents, Pageable.unpaged()),
+                listOf(StatsExpectation(1, 10, 3, 2, 1, 0, 0)),
+            )
+            assertStatistics(eventRepository.getTotalStatistics(listOf(1L), statusEvents), 4, 2, 1, 1, 0)
+            assertStatistics(eventRepository.getTotalStatisticsForAllSourceApplications(statusEvents), 4, 2, 1, 1, 0)
+        }
+
+        @Test
         fun givenFilterWithNoMatchingEventsShouldReturnNoStatistics() {
             save(
                 event(
@@ -1055,9 +1081,9 @@ class EventRepositoryTest {
     private fun event(
         sourceApplicationId: Long,
         sourceApplicationIntegrationId: String,
-        sourceApplicationInstanceId: String,
+        sourceApplicationInstanceId: String?,
         name: String,
-        timestamp: OffsetDateTime,
+        timestamp: OffsetDateTime?,
         archiveInstanceId: String? = null,
         integrationId: Long? = null,
         type: EventType = EventType.INFO,

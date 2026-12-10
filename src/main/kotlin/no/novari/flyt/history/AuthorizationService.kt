@@ -20,6 +20,9 @@ class AuthorizationService(
         }
     }
 
-    fun getUserAuthorizedSourceApplicationIds(sourceApplicationIds: Set<Long>): Set<Long> =
-        (sourceApplicationIds intersect flytAccess.sourceApplicationIds()).toSortedSet()
+    fun getUserAuthorizedSourceApplicationIds(sourceApplicationIds: Set<Long>? = null): Set<Long> {
+        val authorizedSourceApplicationIds = flytAccess.sourceApplicationIds()
+        val matchingSourceApplicationIds = sourceApplicationIds?.intersect(authorizedSourceApplicationIds)
+        return (matchingSourceApplicationIds ?: authorizedSourceApplicationIds).toSortedSet()
+    }
 }
