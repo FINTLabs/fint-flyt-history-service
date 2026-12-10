@@ -69,7 +69,7 @@ class InstanceObjectDtoSerializationTest(
 
         assertThat(serialized).isEqualTo(expected)
         assertThat(serialized["id"].asLong()).isEqualTo(42L)
-        assertThat(serialized["createdAt"].asText()).isEqualTo("2026-01-15T10:20:30.000+00:00")
+        assertThat(serialized["createdAt"].asString()).isEqualTo("2026-01-15T10:20:30.000+00:00")
     }
 
     @Test

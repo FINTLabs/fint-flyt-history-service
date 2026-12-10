@@ -230,7 +230,7 @@ class HistoryControllerWebMvcTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(validAction().copy(sourceApplicationId = 0L)))
                     .principal(authentication),
-            ).andExpect(status().isUnprocessableEntity)
+            ).andExpect(status().isUnprocessableContent)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.status").value(422))
             .andExpect(jsonPath("$.detail").value("Validation error: ['sourceApplicationId must be greater than 0']"))

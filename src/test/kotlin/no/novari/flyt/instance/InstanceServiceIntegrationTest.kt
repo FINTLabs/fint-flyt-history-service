@@ -361,12 +361,12 @@ class InstanceServiceIntegrationTest {
         )
         infoEvents.registerEvent(latestHeaders, EventCategory.INSTANCE_REGISTERED, NOW.minusSeconds(1), "registration")
 
-        val loadedHeaders = eventService.findInstanceFlowHeadersForLatestInstanceRegisteredEvent(old.id!!)
+        val loadedHeaders = eventService.findInstanceFlowHeadersForLatestInstanceRegisteredEvent(old.id)
         assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse()
         assertThat(loadedHeaders!!.fileIds).containsExactlyElementsOf(latestHeaders.fileIds)
         InstanceCleanupService(instanceService, eventService, deletionService, 30).cleanUp()
 
-        assertThatThrownBy { instanceService.getById(old.id!!) }.isInstanceOf(EntityNotFoundException::class.java)
+        assertThatThrownBy { instanceService.getById(old.id) }.isInstanceOf(EntityNotFoundException::class.java)
         assertThat(nodes(instanceService.getById(retained.id!!))).hasSize(3)
         val published = argumentCaptor<InstanceFlowHeaders>()
         verify(producer).publish(published.capture())
