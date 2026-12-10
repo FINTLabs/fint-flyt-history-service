@@ -182,7 +182,7 @@ class ScheduledErrorScrubServiceTest {
             "SELECT is_scrubbed FROM event WHERE id = ?",
             { rs, _ -> rs.getBoolean("is_scrubbed") },
             eventId,
-        )!!
+        )
     }
 
     private fun scrubbedAt(eventId: Long): Timestamp? {
