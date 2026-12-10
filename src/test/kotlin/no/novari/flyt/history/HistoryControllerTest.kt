@@ -4,6 +4,7 @@ import jakarta.validation.Validator
 import jakarta.validation.ValidatorFactory
 import no.novari.flyt.history.model.instance.InstanceFlowSummariesFilter
 import no.novari.flyt.history.model.statistics.IntegrationStatisticsFilter
+import no.novari.flyt.history.repository.projections.InstanceStatisticsProjection
 import no.novari.flyt.history.repository.projections.IntegrationStatisticsProjection
 import no.novari.flyt.history.validation.ValidationErrorsFormattingService
 import org.assertj.core.api.Assertions.assertThat
@@ -43,8 +44,19 @@ class HistoryControllerTest {
     }
 
     @Test
-    fun `integration statistics authorizes database candidates before loading data`() {
-        val candidateSourceApplicationIds = setOf(1L, 2L, 3L)
+    fun `total statistics uses the user permissions without looking up source applications in history`() {
+        val authorizedSourceApplicationIds = setOf(1L, 3L)
+        val expected = mock<InstanceStatisticsProjection>()
+        whenever(authorizationService.getUserAuthorizedSourceApplicationIds())
+            .thenReturn(authorizedSourceApplicationIds)
+        whenever(eventService.getStatistics(authorizedSourceApplicationIds)).thenReturn(expected)
+
+        assertThat(controller.getOverallStatistics()).isSameAs(expected)
+        verify(eventService, never()).findDistinctSourceApplicationIds()
+    }
+
+    @Test
+    fun `integration statistics uses the user permissions without looking up source applications in history`() {
         val authorizedSourceApplicationIds = setOf(1L, 3L)
         val filter = IntegrationStatisticsFilter.builder().build()
         val pageable = PageRequest.of(0, 10)
@@ -55,12 +67,8 @@ class HistoryControllerTest {
                 false,
             )
 
-        whenever(eventService.findDistinctSourceApplicationIds()).thenReturn(candidateSourceApplicationIds)
-        whenever(
-            authorizationService.getUserAuthorizedSourceApplicationIds(
-                candidateSourceApplicationIds,
-            ),
-        ).thenReturn(authorizedSourceApplicationIds)
+        whenever(authorizationService.getUserAuthorizedSourceApplicationIds())
+            .thenReturn(authorizedSourceApplicationIds)
         whenever(
             eventService.getIntegrationStatistics(
                 filter.copy(sourceApplicationIds = authorizedSourceApplicationIds),
@@ -71,10 +79,7 @@ class HistoryControllerTest {
         val response = controller.getIntegrationStatistics(filter, pageable)
 
         assertThat(response.content).isEqualTo(expected.content)
-        verify(eventService).findDistinctSourceApplicationIds()
-        verify(authorizationService).getUserAuthorizedSourceApplicationIds(
-            candidateSourceApplicationIds,
-        )
+        verify(eventService, never()).findDistinctSourceApplicationIds()
         verify(eventService).getIntegrationStatistics(
             filter.copy(sourceApplicationIds = authorizedSourceApplicationIds),
             pageable,

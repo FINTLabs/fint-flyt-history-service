@@ -44,10 +44,7 @@ class HistoryController(
     @GetMapping("statistics/total")
     @Operation(summary = "Get overall instance statistics")
     fun getOverallStatistics(): InstanceStatisticsProjection {
-        val userAuthorizedSourceApplicationIds =
-            authorizationService.getUserAuthorizedSourceApplicationIds(
-                eventService.findDistinctSourceApplicationIds(),
-            )
+        val userAuthorizedSourceApplicationIds = authorizationService.getUserAuthorizedSourceApplicationIds()
 
         return eventService.getStatistics(userAuthorizedSourceApplicationIds)
     }
@@ -61,8 +58,8 @@ class HistoryController(
         pageable: Pageable,
     ): IntegrationStatisticsResponse {
         val intersectionOfAuthorizedAndFilterSourceApplicationIds =
-            getAuthorizedSourceApplicationIds(
-                integrationStatisticsFilter.sourceApplicationIds,
+            authorizationService.getUserAuthorizedSourceApplicationIds(
+                integrationStatisticsFilter.sourceApplicationIds?.toSet(),
             )
 
         if (intersectionOfAuthorizedAndFilterSourceApplicationIds.isEmpty()) {

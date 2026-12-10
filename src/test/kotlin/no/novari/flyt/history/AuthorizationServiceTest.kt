@@ -24,6 +24,12 @@ class AuthorizationServiceTest {
     }
 
     @Test
+    fun `returns all permitted source applications for an absent filter and none for an empty filter`() {
+        assertThat(authorizationService.getUserAuthorizedSourceApplicationIds()).containsExactly(1L, 2L, 5L)
+        assertThat(authorizationService.getUserAuthorizedSourceApplicationIds(emptySet())).isEmpty()
+    }
+
+    @Test
     fun `a source application the user does not have gives 403`() {
         authorizationService.validateUserIsAuthorizedForSourceApplication(1L)
         assertThatThrownBy { authorizationService.validateUserIsAuthorizedForSourceApplication(3L) }
