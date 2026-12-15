@@ -29,6 +29,13 @@ java {
     }
 }
 
+kotlin {
+    compilerOptions {
+        // Emit annotations on type arguments, such as Collection<@NotBlank String>, so Bean Validation sees them.
+        freeCompilerArgs.add("-Xemit-jvm-type-annotations")
+    }
+}
+
 // Dependabot resolves with JDK 21; an explicit release keeps JVM 25 as the resolution target so gradle.lockfile gets updated.
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(25)

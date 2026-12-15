@@ -3,7 +3,6 @@ package no.novari.flyt.instance
 import jakarta.persistence.EntityNotFoundException
 import no.novari.flyt.history.GlobalExceptionHandler
 import no.novari.flyt.history.support.TestTokens
-import no.novari.flyt.history.validation.ValidationErrorsFormattingService
 import no.novari.flyt.security.FlytSecurityAutoConfiguration
 import no.novari.flyt.security.UserRole
 import org.assertj.core.api.Assertions.assertThat
@@ -53,9 +52,6 @@ class InstanceRetryControllerWebMvcTest {
     @MockitoBean
     lateinit var decoder: JwtDecoder
 
-    @MockitoBean
-    lateinit var formatter: ValidationErrorsFormattingService
-
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `unauthenticated requests cannot invoke either endpoint`(batch: Boolean) {
@@ -102,13 +98,6 @@ class InstanceRetryControllerWebMvcTest {
     }
 
     @Test
-    fun `a source application the user does not have gives 403`() {
-        token()
-        doThrow(ResponseStatusException(HttpStatus.FORBIDDEN)).whenever(service).retry(123L)
-        mvc.perform(request(false).header("Authorization", bearer)).andExpect(status().isForbidden)
-    }
-
-    @Test
     fun `synchronous publication failure gives 500`() {
         token()
         doThrow(KafkaException("Publication failed")).whenever(service).retry(123L)
@@ -116,7 +105,7 @@ class InstanceRetryControllerWebMvcTest {
     }
 
     @Test
-    fun `malformed batch retains the legacy 400 response instead of a history problem detail`() {
+    fun `malformed batch gives 400 problem detail`() {
         token()
         mvc
             .perform(
@@ -124,7 +113,8 @@ class InstanceRetryControllerWebMvcTest {
                     BATCH,
                 ).contentType(MediaType.APPLICATION_JSON).content("[").header("Authorization", bearer),
             ).andExpect(status().isBadRequest)
-            .andExpect(content().string(""))
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(400))
         verifyNoInteractions(service)
     }
 
@@ -162,7 +152,7 @@ class InstanceRetryControllerWebMvcTest {
     @Test
     fun `batch skips an instance from a source application the user does not have and retries the rest`() {
         token()
-        doThrow(ResponseStatusException(HttpStatus.FORBIDDEN)).whenever(service).retry(124L)
+        doThrow(EntityNotFoundException()).whenever(service).retry(124L)
         mvc
             .perform(request(true).content("[123,124,125]").header("Authorization", bearer))
             .andExpect(status().isOk)

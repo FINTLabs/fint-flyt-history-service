@@ -29,6 +29,7 @@ import org.apache.kafka.clients.producer.ProducerRecord
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.mockito.kotlin.any
@@ -132,6 +133,11 @@ class InstanceRetryServiceIntegrationTest {
     @MockitoSpyBean lateinit var errors: InstanceErrorEventService
 
     @MockitoBean lateinit var authorizationService: AuthorizationService
+
+    @BeforeEach
+    fun grantAccess() {
+        whenever(authorizationService.userHasSourceApplication(any())).thenReturn(true)
+    }
 
     @AfterEach
     fun cleanUp() {
@@ -248,16 +254,17 @@ class InstanceRetryServiceIntegrationTest {
     }
 
     @Test
-    fun `a user without the stored instance's source application gets 403 and nothing is sent or stored`() {
+    fun `a user without the stored instance's source application gets not found and nothing is sent or stored`() {
         val (saved, headers) = registered()
-        whenever(authorizationService.validateUserIsAuthorizedForSourceApplication(headers.sourceApplicationId))
-            .thenThrow(ResponseStatusException(HttpStatus.FORBIDDEN))
+        whenever(authorizationService.userHasSourceApplication(headers.sourceApplicationId)).thenReturn(false)
         val eventsBefore = events.count()
 
-        assertThatThrownBy { retry.retry(saved.id!!) }
-            .isInstanceOfSatisfying(
-                ResponseStatusException::class.java,
-            ) { assertThat(it.statusCode.value()).isEqualTo(403) }
+        // The same exception as an unknown instance, which the controller answers with the same 404.
+        assertThatThrownBy {
+            retry.retry(
+                saved.id!!,
+            )
+        }.isInstanceOf(jakarta.persistence.EntityNotFoundException::class.java)
         verifyNoInteractions(producer)
         verify(errors, never()).registerError(any(), any<EventCategory>(), any(), any(), any())
         assertThat(events.count()).isEqualTo(eventsBefore)

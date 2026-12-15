@@ -1,12 +1,10 @@
 package no.novari.flyt.history
 
 import jakarta.validation.Validator
-import jakarta.validation.ValidatorFactory
 import no.novari.flyt.history.model.instance.InstanceFlowSummariesFilter
 import no.novari.flyt.history.model.statistics.IntegrationStatisticsFilter
 import no.novari.flyt.history.repository.projections.InstanceStatisticsProjection
 import no.novari.flyt.history.repository.projections.IntegrationStatisticsProjection
-import no.novari.flyt.history.validation.ValidationErrorsFormattingService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -22,24 +20,17 @@ import org.springframework.data.domain.SliceImpl
 class HistoryControllerTest {
     private lateinit var authorizationService: AuthorizationService
     private lateinit var eventService: EventService
-    private lateinit var validatorFactory: ValidatorFactory
-    private lateinit var validator: Validator
     private lateinit var controller: HistoryController
 
     @BeforeEach
     fun setup() {
         authorizationService = mock()
         eventService = mock()
-        validatorFactory = mock()
-        validator = mock()
-        whenever(validatorFactory.validator).thenReturn(validator)
         controller =
             HistoryController(
                 authorizationService,
                 eventService,
                 mock(),
-                validatorFactory,
-                mock<ValidationErrorsFormattingService>(),
             )
     }
 

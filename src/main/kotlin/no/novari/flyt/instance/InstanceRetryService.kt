@@ -1,5 +1,6 @@
 package no.novari.flyt.instance
 
+import jakarta.persistence.EntityNotFoundException
 import no.novari.flyt.history.AuthorizationService
 import no.novari.flyt.history.EventService
 import no.novari.flyt.history.InstanceErrorEventService
@@ -32,7 +33,10 @@ class InstanceRetryService(
             eventService.findInstanceFlowHeadersForLatestInstanceRegisteredEvent(instanceId)
                 ?: throw MissingRetryHeadersException(instanceId)
         // The source application of the stored instance, not of the request, and before anything is sent (FFS-2431).
-        authorizationService.validateUserIsAuthorizedForSourceApplication(registeredHeaders.sourceApplicationId)
+        // Without access it is the same as an unknown instance, so the status does not show that it exists.
+        if (!authorizationService.userHasSourceApplication(registeredHeaders.sourceApplicationId)) {
+            throw EntityNotFoundException("Unable to find instance with id $instanceId")
+        }
         if (!eventService.hasLatestErrorStatus(registeredHeaders, instanceId)) {
             throw RetryStatusConflictException(instanceId)
         }
