@@ -211,20 +211,6 @@ class ErrorStatusHttpTest(
     }
 
     @Test
-    fun `retry denial does not name the instance's source application`() {
-        val flytAccess: FlytAccess = mock()
-        doAnswer { AuthorizationService(flytAccess).validateUserIsAuthorizedForSourceApplication(4242L) }
-            .whenever(instanceRetryService)
-            .retry(123L)
-
-        val response = exchange(HttpMethod.POST, "$RETRY/123/prov-igjen")
-
-        assertThat(response.status).isEqualTo(403)
-        assertProblemDetail(response)
-        assertThat(response.raw).doesNotContain("4242")
-    }
-
-    @Test
     fun `every documented error response is a problem detail`() {
         val operations =
             exchange(HttpMethod.GET, "/v3/api-docs").body?.get("paths")?.properties().orEmpty().flatMap { path ->

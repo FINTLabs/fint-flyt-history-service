@@ -50,18 +50,8 @@ class InstanceRetryController(
                 ],
             ),
             ApiResponse(
-                responseCode = "403",
-                description = "The user does not have the instance's source application",
-                content = [
-                    Content(
-                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-                        schema = Schema(implementation = ProblemDetail::class),
-                    ),
-                ],
-            ),
-            ApiResponse(
                 responseCode = "404",
-                description = "Instance not found",
+                description = "Instance not found, or the user does not have its source application",
                 content = [
                     Content(
                         mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
@@ -159,7 +149,10 @@ class InstanceRetryController(
                 if (failure is ResponseStatusException && failure.statusCode == HttpStatus.SERVICE_UNAVAILABLE) {
                     throw failure
                 }
-                if (failure is RetryStatusConflictException || failure is ResponseStatusException) {
+                if (failure is RetryStatusConflictException ||
+                    failure is ResponseStatusException ||
+                    failure is EntityNotFoundException
+                ) {
                     logger.info { failure.message }
                 } else {
                     logger.error(failure) { "Retry request failed for instanceId=$instanceId" }
