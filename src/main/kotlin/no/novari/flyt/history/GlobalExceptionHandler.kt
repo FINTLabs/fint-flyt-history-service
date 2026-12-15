@@ -50,10 +50,10 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
         val errors =
             ex.bindingResult.allErrors.map { error ->
                 val field = error as? FieldError
-                mapOf(
-                    "field" to field?.field,
-                    "message" to if (field?.isBindingFailure == true) "has an invalid value" else error.defaultMessage,
-                )
+                val bindingFailure = field?.isBindingFailure == true
+                val message = if (bindingFailure) "has an invalid value" else error.defaultMessage ?: "is invalid"
+                // No field for a constraint on the whole object.
+                listOfNotNull(field?.let { "field" to it.field }, "message" to message).toMap()
             }
         ex.body.setProperty("errors", errors)
         return handleExceptionInternal(ex, ex.body, headers, status, request)

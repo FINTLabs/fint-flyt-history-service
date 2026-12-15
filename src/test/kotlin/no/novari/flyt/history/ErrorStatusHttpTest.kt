@@ -8,6 +8,7 @@ import no.novari.flyt.instance.InstanceRetryController
 import no.novari.flyt.instance.InstanceRetryService
 import no.novari.flyt.instance.MissingRetryHeadersException
 import no.novari.flyt.instance.RetryStatusConflictException
+import no.novari.flyt.security.FlytAccess
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -15,10 +16,16 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.reset
 import org.mockito.kotlin.whenever
+import org.springdoc.core.configuration.SpringDocConfiguration
+import org.springdoc.core.configuration.SpringDocKotlinConfiguration
+import org.springdoc.core.configuration.SpringDocPageableConfiguration
+import org.springdoc.core.properties.SpringDocConfigProperties
+import org.springdoc.webmvc.core.configuration.SpringDocWebMvcConfiguration
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration
 import org.springframework.boot.data.autoconfigure.web.DataWebAutoConfiguration
 import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration
@@ -134,7 +141,7 @@ class ErrorStatusHttpTest(
             exchange(HttpMethod.GET, "$SUMMARIES?size=10&statuses=IN_PROGRESS&latestStatusEvents=INSTANCE_RECEIVED")
 
         val error = response.body?.get("errors")?.single()
-        assertThat(error?.get("field")?.isNull ?: true).isTrue()
+        assertThat(error?.has("field")).isFalse()
         assertThat(error?.get("message")?.asString()).isEqualTo("contains both latest status events and status")
     }
 
@@ -202,6 +209,51 @@ class ErrorStatusHttpTest(
         assertThat(response.status).isEqualTo(404)
         assertProblemDetail(response)
     }
+
+    @Test
+    fun `retry denial does not name the instance's source application`() {
+        val flytAccess: FlytAccess = mock()
+        doAnswer { AuthorizationService(flytAccess).validateUserIsAuthorizedForSourceApplication(4242L) }
+            .whenever(instanceRetryService)
+            .retry(123L)
+
+        val response = exchange(HttpMethod.POST, "$RETRY/123/prov-igjen")
+
+        assertThat(response.status).isEqualTo(403)
+        assertProblemDetail(response)
+        assertThat(response.raw).doesNotContain("4242")
+    }
+
+    @Test
+    fun `every documented error response is a problem detail`() {
+        val operations =
+            exchange(HttpMethod.GET, "/v3/api-docs").body?.get("paths")?.properties().orEmpty().flatMap { path ->
+                path.value.properties().map { "${it.key.uppercase()} ${path.key}" to it.value }
+            }
+        val errorResponses =
+            operations.flatMap { (operation, node) ->
+                node.get("responses").properties().filter { it.key.toInt() >= 400 }.map {
+                    "$operation ${it.key}" to
+                        it.value
+                }
+            }
+
+        assertThat(errorResponses).isNotEmpty
+        assertThat(errorResponses.filter { (_, response) -> !response.isProblemDetail() }.map { it.first }).isEmpty()
+        assertThat(errorResponses.map { it.first }).contains("POST $RETRY/prov-igjen/batch 400")
+    }
+
+    private fun JsonNode.isProblemDetail(): Boolean =
+        get("content")
+            ?.properties()
+            ?.singleOrNull()
+            ?.let {
+                it.key == MediaType.APPLICATION_PROBLEM_JSON_VALUE &&
+                    it.value.toString().contains(
+                        "ProblemDetail",
+                    )
+            }
+            ?: false
 
     @Test
     fun `retry conflict gives 409 problem detail`() {
@@ -278,6 +330,11 @@ class ErrorStatusHttpTest(
         JacksonAutoConfiguration::class,
         ValidationAutoConfiguration::class,
         DataWebAutoConfiguration::class,
+        SpringDocConfiguration::class,
+        SpringDocConfigProperties::class,
+        SpringDocWebMvcConfiguration::class,
+        SpringDocPageableConfiguration::class,
+        SpringDocKotlinConfiguration::class,
     )
     @Import(
         HistoryController::class,

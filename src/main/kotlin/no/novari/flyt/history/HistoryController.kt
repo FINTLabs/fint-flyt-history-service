@@ -2,6 +2,8 @@ package no.novari.flyt.history
 
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
+import io.swagger.v3.oas.annotations.media.Content
+import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
@@ -19,6 +21,8 @@ import no.novari.flyt.history.repository.projections.InstanceStatisticsProjectio
 import no.novari.flyt.security.UrlPaths.INTERNAL_API
 import org.springdoc.core.annotations.ParameterObject
 import org.springframework.data.domain.Pageable
+import org.springframework.http.MediaType
+import org.springframework.http.ProblemDetail
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -74,7 +78,16 @@ class HistoryController(
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Matching summary count"),
-            ApiResponse(responseCode = "400", description = "Invalid filter"),
+            ApiResponse(
+                responseCode = "400",
+                description = "Invalid filter",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
         ],
     )
     fun getInstanceFlowSummariesTotalCount(
@@ -93,7 +106,16 @@ class HistoryController(
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Matching summaries"),
-            ApiResponse(responseCode = "400", description = "Invalid filter"),
+            ApiResponse(
+                responseCode = "400",
+                description = "Invalid filter",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
         ],
     )
     fun getInstanceFlowSummaries(
@@ -145,7 +167,16 @@ class HistoryController(
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Event timeline"),
-            ApiResponse(responseCode = "403", description = "Source application access denied"),
+            ApiResponse(
+                responseCode = "403",
+                description = "Source application access denied",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
         ],
     )
     fun getEventsWithSourceApplicationAggregateInstanceId(
@@ -177,9 +208,36 @@ class HistoryController(
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Manual event created"),
-            ApiResponse(responseCode = "409", description = "Instance is not in an error state"),
-            ApiResponse(responseCode = "404", description = "Previous event not found"),
-            ApiResponse(responseCode = "400", description = "Invalid request"),
+            ApiResponse(
+                responseCode = "409",
+                description = "Instance is not in an error state",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
+            ApiResponse(
+                responseCode = "404",
+                description = "Previous event not found",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
+            ApiResponse(
+                responseCode = "400",
+                description = "Invalid request",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
         ],
     )
     fun setManuallyProcessed(
@@ -197,9 +255,36 @@ class HistoryController(
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Manual event created"),
-            ApiResponse(responseCode = "409", description = "Instance is not in an error state"),
-            ApiResponse(responseCode = "404", description = "Previous event not found"),
-            ApiResponse(responseCode = "400", description = "Invalid request"),
+            ApiResponse(
+                responseCode = "409",
+                description = "Instance is not in an error state",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
+            ApiResponse(
+                responseCode = "404",
+                description = "Previous event not found",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
+            ApiResponse(
+                responseCode = "400",
+                description = "Invalid request",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
         ],
     )
     fun setManuallyRejected(
@@ -217,9 +302,36 @@ class HistoryController(
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Status override event created"),
-            ApiResponse(responseCode = "409", description = "Instance is not in an error state"),
-            ApiResponse(responseCode = "404", description = "Previous event not found"),
-            ApiResponse(responseCode = "400", description = "Invalid request"),
+            ApiResponse(
+                responseCode = "409",
+                description = "Instance is not in an error state",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
+            ApiResponse(
+                responseCode = "404",
+                description = "Previous event not found",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
+            ApiResponse(
+                responseCode = "400",
+                description = "Invalid request",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
         ],
     )
     fun setInstanceStatusTransferredOverride(

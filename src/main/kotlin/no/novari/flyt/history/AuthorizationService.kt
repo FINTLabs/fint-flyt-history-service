@@ -12,11 +12,8 @@ class AuthorizationService(
 ) {
     fun validateUserIsAuthorizedForSourceApplication(sourceApplicationId: Long) {
         if (!flytAccess.hasSourceApplication(sourceApplicationId)) {
-            throw ResponseStatusException(
-                HttpStatus.FORBIDDEN,
-                "You do not have permission to access or modify data that is related to source application " +
-                    "with id=$sourceApplicationId",
-            )
+            // No ID: for a retry it comes from the stored instance, not from the caller.
+            throw ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have access to this source application")
         }
     }
 
