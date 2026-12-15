@@ -1,6 +1,5 @@
 package no.novari.flyt.history
 
-import no.novari.flyt.history.validation.ValidationErrorsFormattingService
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.mock
@@ -21,7 +20,7 @@ class ArchiveInstanceIdInternalClientControllerTest {
         mockMvc =
             MockMvcBuilders
                 .standaloneSetup(ArchiveInstanceIdInternalClientController(eventService))
-                .setControllerAdvice(GlobalExceptionHandler(mock<ValidationErrorsFormattingService>()))
+                .setControllerAdvice(GlobalExceptionHandler())
                 .build()
     }
 

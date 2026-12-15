@@ -5,9 +5,7 @@ import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
-import jakarta.validation.Validator
-import jakarta.validation.ValidatorFactory
-import no.novari.flyt.history.exceptions.RequestValidationException
+import jakarta.validation.Valid
 import no.novari.flyt.history.model.action.InstanceStatusTransferredOverrideAction
 import no.novari.flyt.history.model.action.ManuallyProcessedEventAction
 import no.novari.flyt.history.model.action.ManuallyRejectedEventAction
@@ -18,7 +16,6 @@ import no.novari.flyt.history.model.response.EventPageResponse
 import no.novari.flyt.history.model.response.IntegrationStatisticsResponse
 import no.novari.flyt.history.model.statistics.IntegrationStatisticsFilter
 import no.novari.flyt.history.repository.projections.InstanceStatisticsProjection
-import no.novari.flyt.history.validation.ValidationErrorsFormattingService
 import no.novari.flyt.security.UrlPaths.INTERNAL_API
 import org.springdoc.core.annotations.ParameterObject
 import org.springframework.data.domain.Pageable
@@ -36,11 +33,7 @@ class HistoryController(
     private val authorizationService: AuthorizationService,
     private val eventService: EventService,
     private val manualEventCreationService: ManualEventCreationService,
-    validatorFactory: ValidatorFactory,
-    private val validationErrorsFormattingService: ValidationErrorsFormattingService,
 ) {
-    private val validator: Validator = validatorFactory.validator
-
     @GetMapping("statistics/total")
     @Operation(summary = "Get overall instance statistics")
     fun getOverallStatistics(): InstanceStatisticsProjection {
@@ -81,11 +74,12 @@ class HistoryController(
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Matching summary count"),
-            ApiResponse(responseCode = "422", description = "Invalid filter"),
+            ApiResponse(responseCode = "400", description = "Invalid filter"),
         ],
     )
     fun getInstanceFlowSummariesTotalCount(
         @ParameterObject
+        @Valid
         instanceFlowSummariesFilter: InstanceFlowSummariesFilter,
     ): Long =
         getInstanceFlowSummariesData(
@@ -99,11 +93,12 @@ class HistoryController(
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Matching summaries"),
-            ApiResponse(responseCode = "422", description = "Invalid filter"),
+            ApiResponse(responseCode = "400", description = "Invalid filter"),
         ],
     )
     fun getInstanceFlowSummaries(
         @ParameterObject
+        @Valid
         instanceFlowSummariesFilter: InstanceFlowSummariesFilter,
         @Parameter(description = "Maximum number of summaries to return")
         @RequestParam size: Int,
@@ -119,8 +114,6 @@ class HistoryController(
         emptyValue: T,
         eventServiceCallFunction: (InstanceFlowSummariesFilter) -> T,
     ): T {
-        validate(instanceFlowSummariesFilter)
-
         val intersectionOfAuthorizedAndFilterSourceApplicationIds =
             getAuthorizedSourceApplicationIds(
                 instanceFlowSummariesFilter.sourceApplicationIds,
@@ -184,16 +177,14 @@ class HistoryController(
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Manual event created"),
-            ApiResponse(responseCode = "400", description = "Instance is not in an error state"),
+            ApiResponse(responseCode = "409", description = "Instance is not in an error state"),
             ApiResponse(responseCode = "404", description = "Previous event not found"),
-            ApiResponse(responseCode = "422", description = "Invalid request"),
+            ApiResponse(responseCode = "400", description = "Invalid request"),
         ],
     )
     fun setManuallyProcessed(
-        @RequestBody manuallyProcessedEventAction: ManuallyProcessedEventAction,
+        @RequestBody @Valid manuallyProcessedEventAction: ManuallyProcessedEventAction,
     ): Event {
-        validate(manuallyProcessedEventAction)
-
         authorizationService.validateUserIsAuthorizedForSourceApplication(
             manuallyProcessedEventAction.sourceApplicationId,
         )
@@ -206,16 +197,14 @@ class HistoryController(
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Manual event created"),
-            ApiResponse(responseCode = "400", description = "Instance is not in an error state"),
+            ApiResponse(responseCode = "409", description = "Instance is not in an error state"),
             ApiResponse(responseCode = "404", description = "Previous event not found"),
-            ApiResponse(responseCode = "422", description = "Invalid request"),
+            ApiResponse(responseCode = "400", description = "Invalid request"),
         ],
     )
     fun setManuallyRejected(
-        @RequestBody manuallyRejectedEventAction: ManuallyRejectedEventAction,
+        @RequestBody @Valid manuallyRejectedEventAction: ManuallyRejectedEventAction,
     ): Event {
-        validate(manuallyRejectedEventAction)
-
         authorizationService.validateUserIsAuthorizedForSourceApplication(
             manuallyRejectedEventAction.sourceApplicationId,
         )
@@ -228,16 +217,14 @@ class HistoryController(
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Status override event created"),
-            ApiResponse(responseCode = "400", description = "Instance is not in an error state"),
+            ApiResponse(responseCode = "409", description = "Instance is not in an error state"),
             ApiResponse(responseCode = "404", description = "Previous event not found"),
-            ApiResponse(responseCode = "422", description = "Invalid request"),
+            ApiResponse(responseCode = "400", description = "Invalid request"),
         ],
     )
     fun setInstanceStatusTransferredOverride(
-        @RequestBody instanceStatusTransferredOverrideAction: InstanceStatusTransferredOverrideAction,
+        @RequestBody @Valid instanceStatusTransferredOverrideAction: InstanceStatusTransferredOverrideAction,
     ): Event {
-        validate(instanceStatusTransferredOverrideAction)
-
         authorizationService.validateUserIsAuthorizedForSourceApplication(
             instanceStatusTransferredOverrideAction.sourceApplicationId,
         )
@@ -245,12 +232,5 @@ class HistoryController(
         return manualEventCreationService.addInstanceStatusOverriddenAsTransferredEvent(
             instanceStatusTransferredOverrideAction,
         )
-    }
-
-    private fun validate(target: Any) {
-        val constraintViolations = validator.validate(target)
-        if (constraintViolations.isNotEmpty()) {
-            throw RequestValidationException(validationErrorsFormattingService.format(constraintViolations))
-        }
     }
 }

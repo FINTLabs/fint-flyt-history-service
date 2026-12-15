@@ -1,7 +1,6 @@
 package no.novari.flyt.history
 
 import org.junit.jupiter.api.Test
-import org.mockito.kotlin.mock
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -17,7 +16,7 @@ class GlobalExceptionHandlerMvcTest {
     private val mockMvc: MockMvc =
         MockMvcBuilders
             .standaloneSetup(ProbeController())
-            .setControllerAdvice(GlobalExceptionHandler(mock()))
+            .setControllerAdvice(GlobalExceptionHandler())
             .build()
 
     @Test
@@ -27,7 +26,7 @@ class GlobalExceptionHandlerMvcTest {
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.status").value(400))
-            .andExpect(jsonPath("$.detail").value("Invalid value for request parameter 'id'"))
+            .andExpect(jsonPath("$.detail").value("Invalid value for 'id'"))
     }
 
     @RestController

@@ -65,17 +65,10 @@ class InstanceRetryController(
             instanceRetryService.retry(instanceId)
         } catch (_: EntityNotFoundException) {
             throw ResponseStatusException(HttpStatus.NOT_FOUND, "Could not find instance with id='$instanceId'")
-        } catch (failure: MissingRetryHeadersException) {
-            throw ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, failure.message)
-        } catch (failure: ResponseStatusException) {
-            throw failure
         } catch (failure: RetryStatusConflictException) {
             return ResponseEntity
                 .status(HttpStatus.CONFLICT)
                 .body(ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, requireNotNull(failure.message)))
-        } catch (failure: Exception) {
-            logger.error(failure) { "Retry request failed for instanceId=$instanceId" }
-            throw ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR)
         }
         return ResponseEntity.ok().build()
     }

@@ -3,7 +3,6 @@ package no.novari.flyt.instance
 import jakarta.persistence.EntityNotFoundException
 import no.novari.flyt.history.GlobalExceptionHandler
 import no.novari.flyt.history.support.TestTokens
-import no.novari.flyt.history.validation.ValidationErrorsFormattingService
 import no.novari.flyt.security.FlytSecurityAutoConfiguration
 import no.novari.flyt.security.UserRole
 import org.assertj.core.api.Assertions.assertThat
@@ -52,9 +51,6 @@ class InstanceRetryControllerWebMvcTest {
 
     @MockitoBean
     lateinit var decoder: JwtDecoder
-
-    @MockitoBean
-    lateinit var formatter: ValidationErrorsFormattingService
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
@@ -116,7 +112,7 @@ class InstanceRetryControllerWebMvcTest {
     }
 
     @Test
-    fun `malformed batch retains the legacy 400 response instead of a history problem detail`() {
+    fun `malformed batch gives 400 problem detail`() {
         token()
         mvc
             .perform(
@@ -124,7 +120,8 @@ class InstanceRetryControllerWebMvcTest {
                     BATCH,
                 ).contentType(MediaType.APPLICATION_JSON).content("[").header("Authorization", bearer),
             ).andExpect(status().isBadRequest)
-            .andExpect(content().string(""))
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(400))
         verifyNoInteractions(service)
     }
 

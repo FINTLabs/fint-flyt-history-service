@@ -1,7 +1,6 @@
 package no.novari.flyt.history
 
 import no.novari.flyt.history.support.TestTokens
-import no.novari.flyt.history.validation.ValidationErrorsFormattingService
 import no.novari.flyt.security.FlytSecurityAutoConfiguration
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -33,9 +32,6 @@ class ArchiveInstanceIdInternalClientSecurityTest {
 
     @MockitoBean
     lateinit var eventService: EventService
-
-    @MockitoBean
-    lateinit var validationErrorsFormattingService: ValidationErrorsFormattingService
 
     @BeforeEach
     fun stubTokens() = TestTokens.stub(jwtDecoder)
