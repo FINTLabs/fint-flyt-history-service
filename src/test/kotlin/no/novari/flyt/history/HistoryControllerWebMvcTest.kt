@@ -1,6 +1,5 @@
 package no.novari.flyt.history
 
-import jakarta.validation.Validation
 import no.novari.flyt.audit.actor.Actor
 import no.novari.flyt.history.exceptions.LatestStatusEventNotOfTypeErrorException
 import no.novari.flyt.history.exceptions.NoPreviousStatusEventsFoundException
@@ -11,7 +10,6 @@ import no.novari.flyt.history.model.event.Event
 import no.novari.flyt.history.model.event.EventCategory
 import no.novari.flyt.history.model.event.EventType
 import no.novari.flyt.history.repository.projections.IntegrationStatisticsProjection
-import no.novari.flyt.history.validation.ValidationErrorsFormattingService
 import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -49,7 +47,6 @@ class HistoryControllerWebMvcTest {
     private val authorizationService: AuthorizationService = mock()
     private val eventService: EventService = mock()
     private val manualEventCreationService: ManualEventCreationService = mock()
-    private val validationErrorsFormattingService = ValidationErrorsFormattingService()
     private val authentication: Authentication = mock()
     private val objectMapper: JsonMapper =
         jsonMapper { addModule(kotlinModule()) }
@@ -63,14 +60,12 @@ class HistoryControllerWebMvcTest {
                 authorizationService,
                 eventService,
                 manualEventCreationService,
-                Validation.buildDefaultValidatorFactory(),
-                validationErrorsFormattingService,
             )
 
         mockMvc =
             MockMvcBuilders
                 .standaloneSetup(controller)
-                .setControllerAdvice(GlobalExceptionHandler(validationErrorsFormattingService))
+                .setControllerAdvice(GlobalExceptionHandler())
                 .setCustomArgumentResolvers(PageableHandlerMethodArgumentResolver())
                 .setMessageConverters(JacksonJsonHttpMessageConverter(objectMapper))
                 .build()
@@ -151,11 +146,7 @@ class HistoryControllerWebMvcTest {
 
     @Test
     fun `integration statistics endpoint returns stable content without slice metadata`() {
-        val candidateSourceApplicationIds = setOf(1L)
-        whenever(eventService.findDistinctSourceApplicationIds()).thenReturn(candidateSourceApplicationIds)
-        whenever(
-            authorizationService.getUserAuthorizedSourceApplicationIds(candidateSourceApplicationIds),
-        ).thenReturn(setOf(1L))
+        whenever(authorizationService.getUserAuthorizedSourceApplicationIds()).thenReturn(setOf(1L))
         whenever(eventService.getIntegrationStatistics(any(), any()))
             .thenReturn(SliceImpl(listOf(testProjection()), PageRequest.of(0, 20), false))
 
@@ -172,11 +163,7 @@ class HistoryControllerWebMvcTest {
 
     @Test
     fun `integration statistics endpoint returns empty content when user has no authorized source applications`() {
-        val candidateSourceApplicationIds = setOf(1L)
-        whenever(eventService.findDistinctSourceApplicationIds()).thenReturn(candidateSourceApplicationIds)
-        whenever(
-            authorizationService.getUserAuthorizedSourceApplicationIds(candidateSourceApplicationIds),
-        ).thenReturn(emptySet())
+        whenever(authorizationService.getUserAuthorizedSourceApplicationIds()).thenReturn(emptySet())
 
         mockMvc
             .perform(
@@ -231,17 +218,17 @@ class HistoryControllerWebMvcTest {
     }
 
     @Test
-    fun `manually processed returns 422 with formatted message on validation error`() {
+    fun `manually processed returns 400 with field errors on validation error`() {
         mockMvc
             .perform(
                 post("/api/intern/instance-flow-tracking/events/instance-manually-processed")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(validAction().copy(sourceApplicationId = 0L)))
                     .principal(authentication),
-            ).andExpect(status().isUnprocessableEntity)
+            ).andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-            .andExpect(jsonPath("$.status").value(422))
-            .andExpect(jsonPath("$.detail").value("Validation error: ['sourceApplicationId must be greater than 0']"))
+            .andExpect(jsonPath("$.status").value(400))
+            .andExpect(jsonPath("$.detail").value("Invalid request content."))
     }
 
     @Test
@@ -262,7 +249,7 @@ class HistoryControllerWebMvcTest {
     }
 
     @Test
-    fun `manually processed returns 400 when latest event is not of type error`() {
+    fun `manually processed returns 409 when latest event is not of type error`() {
         whenever(manualEventCreationService.addManuallyProcessedEvent(any()))
             .thenThrow(LatestStatusEventNotOfTypeErrorException())
 
@@ -272,9 +259,9 @@ class HistoryControllerWebMvcTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(validAction()))
                     .principal(authentication),
-            ).andExpect(status().isBadRequest)
+            ).andExpect(status().isConflict)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-            .andExpect(jsonPath("$.status").value(400))
+            .andExpect(jsonPath("$.status").value(409))
             .andExpect(jsonPath("$.detail").value("Previous event status is not of type ERROR"))
     }
 

@@ -40,11 +40,25 @@ class InstanceRetryController(
                 content = [Content()],
             ),
             ApiResponse(
-                responseCode = "403",
-                description = "The user does not have the instance's source application",
-                content = [Content()],
+                responseCode = "400",
+                description = "Invalid instance ID",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
             ),
-            ApiResponse(responseCode = "404", description = "Instance not found", content = [Content()]),
+            ApiResponse(
+                responseCode = "404",
+                description = "Instance not found, or the user does not have its source application",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
             ApiResponse(
                 responseCode = "409",
                 description = "Latest status event is missing or is not an error for this instance",
@@ -55,7 +69,16 @@ class InstanceRetryController(
                     ),
                 ],
             ),
-            ApiResponse(responseCode = "500", description = "Retry request failed", content = [Content()]),
+            ApiResponse(
+                responseCode = "500",
+                description = "Retry request failed",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
         ],
     )
     fun retry(
@@ -65,17 +88,10 @@ class InstanceRetryController(
             instanceRetryService.retry(instanceId)
         } catch (_: EntityNotFoundException) {
             throw ResponseStatusException(HttpStatus.NOT_FOUND, "Could not find instance with id='$instanceId'")
-        } catch (failure: MissingRetryHeadersException) {
-            throw ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, failure.message)
-        } catch (failure: ResponseStatusException) {
-            throw failure
         } catch (failure: RetryStatusConflictException) {
             return ResponseEntity
                 .status(HttpStatus.CONFLICT)
                 .body(ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, requireNotNull(failure.message)))
-        } catch (failure: Exception) {
-            logger.error(failure) { "Retry request failed for instanceId=$instanceId" }
-            throw ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR)
         }
         return ResponseEntity.ok().build()
     }
@@ -90,8 +106,36 @@ class InstanceRetryController(
                     "Batch retry request processed. Instances that cannot be retried, also those from a source " +
                         "application the user does not have, are skipped",
             ),
-            ApiResponse(responseCode = "500", description = "Batch retry interrupted"),
-            ApiResponse(responseCode = "503", description = "User access could not be checked; the batch stopped"),
+            ApiResponse(
+                responseCode = "400",
+                description = "Malformed request body",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
+            ApiResponse(
+                responseCode = "500",
+                description = "Batch retry interrupted",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
+            ApiResponse(
+                responseCode = "503",
+                description = "User access could not be checked; the batch stopped",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
         ],
     )
     fun retry(
@@ -105,7 +149,10 @@ class InstanceRetryController(
                 if (failure is ResponseStatusException && failure.statusCode == HttpStatus.SERVICE_UNAVAILABLE) {
                     throw failure
                 }
-                if (failure is RetryStatusConflictException || failure is ResponseStatusException) {
+                if (failure is RetryStatusConflictException ||
+                    failure is ResponseStatusException ||
+                    failure is EntityNotFoundException
+                ) {
                     logger.info { failure.message }
                 } else {
                     logger.error(failure) { "Retry request failed for instanceId=$instanceId" }

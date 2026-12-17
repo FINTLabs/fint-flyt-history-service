@@ -2,8 +2,8 @@ package no.novari.flyt.instance.config
 
 import no.novari.flyt.instance.model.entities.INSTANCE_SCHEMA
 import org.assertj.core.api.Assertions.assertThat
-import org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
 import org.hibernate.boot.model.naming.Identifier
+import org.hibernate.boot.model.naming.PhysicalNamingStrategySnakeCaseImpl
 import org.hibernate.engine.jdbc.env.spi.JdbcEnvironment
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.mock
@@ -22,7 +22,7 @@ class InstanceSchemaNamingStrategyTest {
     @Test
     fun `history schema and naming rules work without instance configuration`() {
         val strategy = InstanceSchemaNamingStrategy(null)
-        val delegate = CamelCaseToUnderscoresNamingStrategy()
+        val delegate = PhysicalNamingStrategySnakeCaseImpl()
         val historySchema = Identifier.toIdentifier("afk_no_fint_flyt_history_service_db")
         assertThat(strategy.toPhysicalSchemaName(null, jdbcEnvironment)).isNull()
         assertThat(strategy.toPhysicalSchemaName(historySchema, jdbcEnvironment))

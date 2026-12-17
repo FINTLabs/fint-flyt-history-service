@@ -10,16 +10,19 @@ import org.springframework.web.server.ResponseStatusException
 class AuthorizationService(
     private val flytAccess: FlytAccess,
 ) {
+    fun userHasSourceApplication(sourceApplicationId: Long): Boolean =
+        flytAccess.hasSourceApplication(sourceApplicationId)
+
     fun validateUserIsAuthorizedForSourceApplication(sourceApplicationId: Long) {
-        if (!flytAccess.hasSourceApplication(sourceApplicationId)) {
-            throw ResponseStatusException(
-                HttpStatus.FORBIDDEN,
-                "You do not have permission to access or modify data that is related to source application " +
-                    "with id=$sourceApplicationId",
-            )
+        if (!userHasSourceApplication(sourceApplicationId)) {
+            // No ID: for a retry it comes from the stored instance, not from the caller.
+            throw ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have access to this source application")
         }
     }
 
-    fun getUserAuthorizedSourceApplicationIds(sourceApplicationIds: Set<Long>): Set<Long> =
-        (sourceApplicationIds intersect flytAccess.sourceApplicationIds()).toSortedSet()
+    fun getUserAuthorizedSourceApplicationIds(sourceApplicationIds: Set<Long>? = null): Set<Long> {
+        val authorizedSourceApplicationIds = flytAccess.sourceApplicationIds()
+        val matchingSourceApplicationIds = sourceApplicationIds?.intersect(authorizedSourceApplicationIds)
+        return (matchingSourceApplicationIds ?: authorizedSourceApplicationIds).toSortedSet()
+    }
 }

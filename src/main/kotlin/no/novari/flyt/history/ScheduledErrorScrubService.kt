@@ -34,7 +34,7 @@ class ScheduledErrorScrubService(
         var scrubbedTotal = 0
 
         while (true) {
-            val scrubbed = transactionTemplate.execute { scrubOneBatch(cutoff) } ?: 0
+            val scrubbed = transactionTemplate.execute { scrubOneBatch(cutoff) }
 
             if (scrubbed == 0) {
                 logger.atInfo {

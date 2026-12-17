@@ -23,13 +23,12 @@ C4 diagrams (level 1 to 3) are in [docs/architecture.md](docs/architecture.md).
 | Component                                   | Responsibility                                                                                                                  |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `HistoryController`                         | Exposes `/api/intern/instance-flow-tracking` endpoints, performs validation, and shapes HTTP responses.                         |
-| `AuthorizationService`                      | Intersects requested source applications with the caller’s, from `FlytAccess` in flyt-security-starter.             |
+| `AuthorizationService`                      | Intersects requested source applications with the caller’s, from `FlytAccess` in flyt-security-starter.                         |
 | `EventService`                              | Central orchestration for saving events, running summary/statistics queries, mapping projections, and fetching latest metadata. |
 | `ManualEventCreationService`                | Builds manual events, enforces “latest status must be ERROR,” injects correlation IDs, and persists via `EventService`.         |
 | `EventRepository`                           | Spring Data JPA repository with tuned SQL for counts, summaries, integration statistics, and metadata lookups.                  |
 | `EventListenerConfiguration`                | Registers one Kafka listener per `EventCategory`, mapping consumer records into `EventEntity` rows (info and error variants).   |
 | `ArchiveInstanceIdInternalClientController` | Exposes `/api/intern-klient/archive-instance-id`, which resolves the same archive instance ID over HTTP.                        |
-| `ValidationErrorsFormattingService`         | Folds constraint violations into human-friendly 422 responses for filters and manual action payloads.                           |
 
 ## Instance retries
 
@@ -52,16 +51,16 @@ and stop with HTTP 500 if the thread is interrupted.
 
 Base path: `/api/intern/instance-flow-tracking`
 
-| Method | Path                                                | Description                                                            | Request body / params                                                                                                                | Response                                                                                       |
-|--------|-----------------------------------------------------|------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
-| `GET`  | `/statistics/total`                                 | Overall counts per status for all authorized source applications.      | –                                                                                                                                    | `200 OK` with `InstanceStatisticsProjection`.                                                  |
-| `GET`  | `/statistics/integrations`                          | Returns a `Slice` of per-integration stats.                            | Query params from `IntegrationStatisticsFilter` plus `page`, `size`, `sort`.                                                         | `200 OK` slice; empty slice when caller lacks access.                                          |
-| `GET`  | `/summariesTotalCount`                              | Total number of instance summaries matching the filter.                | `InstanceFlowSummariesFilter` query params (see below).                                                                              | `200 OK` with count; `422` for invalid filters.                                                |
-| `GET`  | `/summaries`                                        | Retrieves up to `size` latest summaries matching the filter.           | Same filter params + required `size`.                                                                                                | `200 OK` with array of `InstanceFlowSummary`.                                                  |
-| `GET`  | `/events`                                           | Paged timeline for a specific source application aggregate instance.   | Required query params: `sourceApplicationId`, `sourceApplicationIntegrationId`, `sourceApplicationInstanceId`, plus pageable params. | `200 OK` with `Page<Event>`; `403` if unauthorized.                                            |
-| `POST` | `/events/instance-manually-processed`               | Appends a manual “processed” event and stores the provided archive ID. | JSON body below.                                                                                                                     | `200 OK` with created event, `404` if no previous event, `400` if latest status isn’t `ERROR`. |
-| `POST` | `/events/instance-manually-rejected`                | Marks the instance as manually rejected.                               | JSON body below.                                                                                                                     | Same statuses as above.                                                                        |
-| `POST` | `/events/instance-status-overridden-as-transferred` | Overrides the latest status to transferred.                            | JSON body below.                                                                                                                     | Same statuses as above.                                                                        |
+| Method | Path                                                | Description                                                            | Request body / params                                                                                                                | Response                                                                                                                  |
+| ------ | --------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/statistics/total`                                 | Overall counts per status for all authorized source applications.      | –                                                                                                                                    | `200 OK` with `InstanceStatisticsProjection`.                                                                             |
+| `GET`  | `/statistics/integrations`                          | Returns a `Slice` of per-integration stats.                            | Query params from `IntegrationStatisticsFilter` plus `page`, `size`, `sort`.                                                         | `200 OK` slice; empty slice when caller lacks access.                                                                     |
+| `GET`  | `/summariesTotalCount`                              | Total number of instance summaries matching the filter.                | `InstanceFlowSummariesFilter` query params (see below).                                                                              | `200 OK` with count; `400` for invalid filters.                                                                           |
+| `GET`  | `/summaries`                                        | Retrieves up to `size` latest summaries matching the filter.           | Same filter params + required `size`.                                                                                                | `200 OK` with array of `InstanceFlowSummary`; `400` for invalid filters.                                                  |
+| `GET`  | `/events`                                           | Paged timeline for a specific source application aggregate instance.   | Required query params: `sourceApplicationId`, `sourceApplicationIntegrationId`, `sourceApplicationInstanceId`, plus pageable params. | `200 OK` with `Page<Event>`; `403` if unauthorized.                                                                       |
+| `POST` | `/events/instance-manually-processed`               | Appends a manual “processed” event and stores the provided archive ID. | JSON body below.                                                                                                                     | `200 OK` with created event, `400` for an invalid body, `404` if no previous event, `409` if latest status isn’t `ERROR`. |
+| `POST` | `/events/instance-manually-rejected`                | Marks the instance as manually rejected.                               | JSON body below.                                                                                                                     | Same statuses as above.                                                                                                   |
+| `POST` | `/events/instance-status-overridden-as-transferred` | Overrides the latest status to transferred.                            | JSON body below.                                                                                                                     | Same statuses as above.                                                                                                   |
 
 `InstanceFlowSummariesFilter` parameters:
 
@@ -71,7 +70,7 @@ time filter type can be active.
 multi-value query params.
 - `statuses`, `latestStatusEvents`, `storageStatuses`, `associatedEvents` — enums matching `InstanceStatus`,
 `EventCategory`, and `InstanceStorageStatus`.
-- `destinationIds` — filter by archive instance IDs.
+- `destinationIds` — filter by full archive instance IDs or the case number before `-[` (e.g. `20/07308` matches `20/07308-[18]`).
 - Custom validators ensure only one status filter (either `statuses` or `latestStatusEvents`) and that manual time
 windows have `min <= max`.
 
@@ -94,7 +93,9 @@ trailing whitespace and stores omitted, `null`, empty and whitespace-only commen
 and the history return the comment recorded on the event. A summary returns the comment from the event that sets
 its current status.
 
-Validation failures respond with 422 Unprocessable Entity using the shared formatting service.
+Errors are ProblemDetail (`application/problem+json`). Invalid filters and payloads give 400 with one
+`{ field, message }` entry per error in `errors`; the rejected value is not sent back. `field` is missing for a
+constraint on the whole filter.
 
 ### Internal client API
 
@@ -325,7 +326,7 @@ Refresh interval: `novari.flyt.history-service.metrics.refresh-ms` (default `600
 
 - When adding a new EventCategory, decide whether Kafka should auto-create a listener (createKafkaListener=true) and update downstream categorization logic.
 - Filter DTOs are validated via custom annotations (OnlyOneStatusFilter, OnlyOneTimeFilterType); extend validators when you add new filter types.
-- Reuse ValidationErrorsFormattingService for consistent 422 payloads on new controllers.
+- Put `@Valid` on new request bodies and filters; `GlobalExceptionHandler` turns violations into 400 with `errors`.
 - Use performanceTest task for heavier queries to avoid mixing them with the default test suite.
 
 ## Dependency Locking

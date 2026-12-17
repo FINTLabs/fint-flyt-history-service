@@ -1,13 +1,13 @@
 package no.novari.flyt.instance.config
 
 import no.novari.flyt.instance.model.entities.INSTANCE_SCHEMA
-import org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
 import org.hibernate.boot.model.naming.Identifier
+import org.hibernate.boot.model.naming.PhysicalNamingStrategySnakeCaseImpl
 import org.hibernate.engine.jdbc.env.spi.JdbcEnvironment
 
 class InstanceSchemaNamingStrategy(
     private val schema: String?,
-) : CamelCaseToUnderscoresNamingStrategy() {
+) : PhysicalNamingStrategySnakeCaseImpl() {
     override fun toPhysicalSchemaName(
         logicalName: Identifier?,
         jdbcEnvironment: JdbcEnvironment,

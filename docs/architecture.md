@@ -147,7 +147,8 @@ C4Component
 - Manual actions (`instance-manually-processed`, `instance-manually-rejected`,
   `instance-status-overridden-as-transferred`) are stored as events. They are not published to
   Kafka.
-- Invalid filters and payloads give 422 through `ValidationErrorsFormattingService`.
+- Errors are ProblemDetail. Invalid filters and payloads give 400 with `errors` as `{ field, message }`, without
+  the rejected value.
 
 ### Internal client API
 

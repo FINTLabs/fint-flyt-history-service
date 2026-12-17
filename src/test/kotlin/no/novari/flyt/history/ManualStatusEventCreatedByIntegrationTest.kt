@@ -19,7 +19,6 @@ import no.novari.flyt.history.model.event.EventType
 import no.novari.flyt.history.repository.EventRepository
 import no.novari.flyt.history.repository.entities.EventEntity
 import no.novari.flyt.history.repository.entities.InstanceFlowHeadersEmbeddable
-import no.novari.flyt.history.validation.ValidationErrorsFormattingService
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.AfterEach
@@ -235,8 +234,6 @@ class ManualStatusEventCreatedByIntegrationTest {
                     applicationId = "testApplicationId",
                     eventService = eventService,
                 ),
-            validatorFactory = validatorFactory,
-            validationErrorsFormattingService = mock<ValidationErrorsFormattingService>(),
         )
     }
 

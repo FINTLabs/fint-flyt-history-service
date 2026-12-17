@@ -20,7 +20,7 @@ class Dataset private constructor() {
         const val SA_INSTANCE_ID_4 = "testSourceApplicationInstanceId4"
 
         const val DESTINATION_INSTANCE_ID_1 = "testDestinationInstanceId1"
-        const val DESTINATION_INSTANCE_ID_2 = "testDestinationInstanceId2"
+        const val DESTINATION_INSTANCE_ID_2 = "20/07308-[18]"
 
         const val STATUS_EVENT_NAME_1 = "testStatusEventName1"
         const val STATUS_EVENT_NAME_2 = "testStatusEventName2"
@@ -252,7 +252,7 @@ class Dataset private constructor() {
                             SA_INSTANCE_ID_4,
                             104L,
                             null,
-                            null,
+                            DESTINATION_INSTANCE_ID_2,
                             STORAGE_STATUS_EVENT_NAME_2,
                             OffsetDateTime.of(2024, 1, 1, 7, 55, 0, 0, ZoneOffset.UTC),
                         ),
@@ -282,7 +282,7 @@ class Dataset private constructor() {
                             SA_INSTANCE_ID_4,
                             104L,
                             1004L,
-                            DESTINATION_INSTANCE_ID_2,
+                            null,
                             STATUS_EVENT_NAME_5,
                             OffsetDateTime.of(2024, 1, 2, 8, 0, 0, 2000, ZoneOffset.UTC),
                         ),

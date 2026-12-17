@@ -41,6 +41,8 @@ updates:
                   - minor
                   - patch
       ignore:
+          - dependency-name: "org.jetbrains.kotlin*"
+            update-types: ["version-update:semver-minor"]
           # 9.x pulls in Jackson 3 (tools.jackson), while Spring Boot 3.5 uses Jackson 2
           - dependency-name: "net.logstash.logback:logstash-logback-encoder"
             update-types:
